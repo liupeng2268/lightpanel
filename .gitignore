@@ -1,0 +1,20 @@
+# 运行时数据（含配置、会话、初始密码、应用沙盒）
+/data/
+
+# 进程身份标记与日志
+pid.pid
+*.log
+
+# 构建产物
+/dist/
+*.tar.gz
+*.sha256
+/lightpanel
+/lightpanel.exe
+
+# 编辑器与系统
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp

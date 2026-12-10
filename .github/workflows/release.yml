@@ -1,19 +1,19 @@
 name: Release
 
+# 规范：发布必须手动触发，禁止 tag 自动发版（见 docs/项目规范.md C4）。
+# 正常发版走本地 scripts/build.sh，本工作流仅用于需要 GitHub Release 归档时手动执行。
+
 on:
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
     inputs:
       version:
-        description: '版本号 (如 v1.0.5)'
+        description: '版本号 (如 v1.3.2-alt.1)'
         required: true
-        default: 'v1.0.5'
+        default: 'v1.3.2-alt.1'
       release:
         description: '发布到 GitHub Release'
         type: boolean
-        default: true
+        default: false
 
 permissions:
   contents: write
@@ -61,7 +61,8 @@ jobs:
       - name: Setup Go environment
         uses: actions/setup-go@v5
         with:
-          go-version: "1.27.2"
+          go-version-file: go.mod
+          cache: true
 
       - name: Install dependencies
         run: |
@@ -93,7 +94,7 @@ jobs:
   release:
     needs: build
     runs-on: ubuntu-latest
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release == true)
+    if: inputs.release == true
 
     steps:
       - name: Download all artifacts

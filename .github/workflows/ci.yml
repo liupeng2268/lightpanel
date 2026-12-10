@@ -1,0 +1,63 @@
+name: CI
+
+# 规范：只做质量门禁（vet + test + 构建验证），不产出 Release。
+# 发布由本地 scripts/build.sh + scripts/deploy.sh 控制（见 docs/项目规范.md C4/E5）。
+
+on:
+  push:
+    branches:
+      - mybase
+  pull_request:
+    branches:
+      - mybase
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - os: linux
+            arch: amd64
+          - os: linux
+            arch: arm64
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Go (跟随 go.mod)
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Download dependencies
+        run: go mod download
+
+      - name: Verify module files
+        run: go mod verify
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go test
+        run: go test ./...
+
+      - name: Build check
+        env:
+          GOOS: ${{ matrix.target.os }}
+          GOARCH: ${{ matrix.target.arch }}
+          CGO_ENABLED: 0
+        run: |
+          go build -trimpath \
+            -ldflags "-s -w -X lightpanel/config.Version=ci-${{ github.sha }}" \
+            -o /tmp/lightpanel .
+          ls -l /tmp/lightpanel

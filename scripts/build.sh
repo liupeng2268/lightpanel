@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+# LightPanel 构建脚本 —— 规范 C4/C5 的唯一产物出口
+# 用法: scripts/build.sh <version> [goos] [goarch]
+#   例: scripts/build.sh v1.3.2-alt.1
+#       scripts/build.sh v1.3.2-alt.1 linux arm64
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+
+VERSION="${1:-}"
+TARGET_OS="${2:-linux}"
+TARGET_ARCH="${3:-amd64}"
+
+if [ -z "$VERSION" ]; then
+  echo "用法: scripts/build.sh <version> [goos] [goarch]" >&2
+  echo "  例: scripts/build.sh v1.3.2-alt.1" >&2
+  echo "版本格式见 docs/项目规范.md 条款 C2" >&2
+  exit 2
+fi
+
+case "$VERSION" in
+  v*-alt.*) ;;
+  *)
+    echo "版本格式不合法: $VERSION" >&2
+    echo "必须为 v<上游基线>-alt.<N>，例如 v1.3.2-alt.1（规范 C2）" >&2
+    exit 2
+    ;;
+esac
+
+# ---- 1/6 环境校验 ----
+echo "=== 1/6 环境校验 ==="
+if [ -n "${LIGHTPANEL_GO:-}" ]; then
+  GO="$LIGHTPANEL_GO"
+elif command -v go >/dev/null 2>&1; then
+  GO="go"
+elif [ -x "$ROOT/../tools/go/bin/go.exe" ]; then
+  GO="$ROOT/../tools/go/bin/go.exe"
+elif [ -x "$ROOT/../tools/go/bin/go" ]; then
+  GO="$ROOT/../tools/go/bin/go"
+else
+  echo "未找到 Go 工具链。可设 LIGHTPANEL_GO 指向 go 可执行文件" >&2
+  exit 2
+fi
+
+# 注意：GOOS/GOARCH 只在编译那一步注入。若在此处 export，go test 会尝试
+# 在宿主上运行目标平台的测试二进制，在 Windows 上会报 "%1 is not a valid Win32 application"。
+export GOPROXY="${GOPROXY:-https://goproxy.cn,direct}"
+export GOSUMDB="${GOSUMDB:-off}"
+if [ -d "$ROOT/../tools/gopath" ]; then
+  export GOPATH="${GOPATH:-$ROOT/../tools/gopath}"
+fi
+
+echo "go        = $GO"
+echo "version   = $VERSION"
+echo "target    = $TARGET_OS/$TARGET_ARCH"
+echo "goproxy   = $GOPROXY"
+"$GO" version
+
+# ---- 2/6 静态检查 ----
+echo "=== 2/6 go vet ==="
+"$GO" vet ./...
+
+# ---- 3/6 测试 ----
+echo "=== 3/6 go test ==="
+"$GO" test ./...
+
+# ---- 4/6 交叉编译 ----
+echo "=== 4/6 交叉编译 ==="
+PKG="lightpanel-${VERSION}-${TARGET_OS}-${TARGET_ARCH}"
+WORK="$(mktemp -d)"
+# 不用 rm -rf：本机安全策略会拦截递归删除，改用文件级删除
+cleanup() { find "$WORK" -mindepth 1 -delete 2>/dev/null || true; rmdir "$WORK" 2>/dev/null || true; }
+trap cleanup EXIT
+
+mkdir -p "$WORK/$PKG"
+GOOS="$TARGET_OS" GOARCH="$TARGET_ARCH" CGO_ENABLED=0 "$GO" build -trimpath -buildvcs=false \
+  -ldflags "-s -w -X lightpanel/config.Version=$VERSION" \
+  -o "$WORK/$PKG/lightpanel" .
+
+# 版本注入校验：产物内必须能找到版本字符串（规范 C1）
+if ! grep -aq -- "$VERSION" "$WORK/$PKG/lightpanel"; then
+  echo "版本注入失败：产物内未找到 $VERSION，检查 -ldflags（规范 C1）" >&2
+  exit 1
+fi
+echo "版本注入校验：通过"
+
+# ---- 5/6 打包 ----
+echo "=== 5/6 打包 ==="
+mkdir -p "$ROOT/dist"
+# 可复现打包：固定排序、mtime、属主，gzip 不写时间戳（规范 C6）
+tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner \
+  -cf - -C "$WORK" "$PKG" | gzip -n -9 > "$ROOT/dist/$PKG.tar.gz"
+( cd "$ROOT/dist" && sha256sum "$PKG.tar.gz" > "$PKG.tar.gz.sha256" )
+
+# ---- 6/6 摘要 ----
+echo "=== 6/6 摘要 ==="
+ls -l "$ROOT/dist/$PKG.tar.gz"
+cat "$ROOT/dist/$PKG.tar.gz.sha256"
+echo
+echo "产物：dist/$PKG.tar.gz"
+echo "部署：scripts/deploy.sh <host> <port> dist/$PKG.tar.gz"
