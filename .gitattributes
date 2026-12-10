@@ -1,0 +1,7 @@
+# 行尾策略：只约束本仓库新增的运维脚本，不触碰上游文件的换行符
+# （上游文件为 CRLF，整体改写会污染 blame 并给 cherry-pick 制造冲突）。
+/scripts/*.sh text eol=lf
+
+# 二进制产物不做转换
+*.tar.gz binary
+*.sha256 binary
