@@ -2,7 +2,7 @@
 
 版本格式遵循 `docs/项目规范.md` 条款 C2：`v<上游基线>-alt.<N>`。每个版本段与 git tag 一一对应（F4）。
 
-## [v1.3.2-alt.2] - 2026-12-11（待发布）
+## [v1.3.2-alt.2] - 2026-12-11
 
 **上游基线**：`v1.3.2` = `4135bab`
 
@@ -19,6 +19,8 @@
 
 - 新增 `handlers/process_adoption_test.go`，覆盖 D3 三类边界、E1 端口保护、SIGTERM 关停与命令行签名解析，共 6 条用例
 - 实测 `go vet ./...` 0 告警，`go test ./... -count=1` 全绿（22.996s）
+- GitHub Actions 已启用；CI 在 linux/amd64 与 linux/arm64 两个 job 上均通过（vet + test + 构建验证）
+- 首次 CI 在 arm64 上暴露 `TestCrashingAppStopsAfterThreeRetries` 超时：Linux 下 `kill(pid,0)` 对僵尸进程仍返回成功，刚退出未回收的进程被误认领，阻止了崩溃重试。修复 `isProcessAlive` 读取 `/proc/<pid>/stat`，状态为 `Z` 时判为死亡，重跑双架构通过
 
 > 过程中修正一处测试自身的死锁：用例在外层持有 `appOpMu` 后又调用内部同样加锁的 `StopAllManagedApps()`。生产代码从信号 goroutine 调用，不持锁，无此问题。
 
