@@ -23,11 +23,25 @@ type crashCounter struct {
 const maxCrashRestarts = 3
 const crashResetInterval = 5 * time.Minute
 
+// checkAppStatus 三态认领（规范 D3）：
+//   1. pid.pid 有效 → 直接认领（面板自己拉起的进程）
+//   2. pid.pid 陈旧（进程已死 / PID 被复用）→ 删除标记文件，继续兜底认领
+//   3. 无标记但进程存活 → 按启动命令签名认领外部进程，并补写标记文件
+// 三者都不成立才判定为「已停止」。
 func checkAppStatus(app *models.Project) {
 	app.Status, app.PID = "已停止", 0
 	identity := readProcessIdentity(app)
 	if managedIdentityMatches(identity.PID, app) {
 		app.PID = identity.PID
+		app.Status = "运行中"
+		return
+	}
+	if identity.PID > 0 || identity.Started > 0 {
+		_ = os.Remove(filepath.Join(app.Path, "pid.pid"))
+	}
+	if pid := adoptByCommand(app); pid > 0 {
+		_ = writeProcessIdentity(filepath.Join(app.Path, "pid.pid"), pid)
+		app.PID = pid
 		app.Status = "运行中"
 	}
 }
@@ -42,6 +56,14 @@ func launchApp(name string, app *models.Project) bool {
 	rotateLog(logFile)
 	logF, err := os.OpenFile(logFile, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
 	if err != nil {
+		return false
+	}
+	// 认领失败时若端口已被占用，宁可拒绝启动，也不再拉一份造成双进程（规范 E1）。
+	if app.Port > 0 && portInUse(app.Port) {
+		owner := portOwnerPid(app.Port)
+		_, _ = logF.WriteString("[start] 端口 " + strconv.Itoa(app.Port) + " 已被占用（PID " +
+			strconv.Itoa(owner) + "）且无法认领，拒绝重复拉起\n")
+		logF.Close()
 		return false
 	}
 	marker := filepath.Join(app.Path, ".setup_done")

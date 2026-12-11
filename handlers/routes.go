@@ -110,6 +110,9 @@ func ListenAndServe() error {
 
 	go func() {
 		<-quit
+		// 先停受管子进程再关 Web 服务：否则面板退出后子进程成为孤儿，
+		// 且下一次 autoStartApps 会重复拉起。见 Phase 4 / 规范 E1。
+		StopAllManagedApps()
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		srv.Shutdown(ctx)

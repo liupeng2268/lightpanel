@@ -76,7 +76,11 @@ func controlApp(w http.ResponseWriter, r *http.Request, action string) {
 		delete(crashCounts, name)
 		checkAppStatus(&app)
 		if app.PID == 0 && !launchApp(name, &app) {
-			controlReply(w, r, fmt.Errorf("启动失败，请检查应用日志与启动命令"))
+			if app.Port > 0 && portInUse(app.Port) {
+				controlReply(w, r, fmt.Errorf("启动失败：端口 %d 已被 PID %d 占用且无法认领，请检查托管权归属（规范 E1）", app.Port, portOwnerPid(app.Port)))
+			} else {
+				controlReply(w, r, fmt.Errorf("启动失败，请检查应用日志与启动命令"))
+			}
 			return
 		}
 	}
