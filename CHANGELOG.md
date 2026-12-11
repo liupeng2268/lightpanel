@@ -17,7 +17,9 @@
 
 ### 工程
 
-- 新增 `docs/项目规范.md` — A 上游同步 / B 补丁纪律 / C 版本与构建 / D 质量门禁 / E 部署与回滚 / F 文档同步，共 30 条
+- 新增 `docs/项目规范.md` — A 上游同步 / B 补丁纪律 / C 版本与构建 / D 质量门禁 / E 部署与回滚 / F 文档同步，共 31 条（v2 增补 F6 后）
+- 新增 `AGENTS.md` — 仓库入口约束卡：五条硬红线（B1/B3/C4/E1/E5）、改完必查项、常用命令、三个已知坑、许可证状态。完整条款仍以 `docs/项目规范.md` 为唯一来源（F6）
+- 修正 `README.md` 两处失实标识（F6）：版本由 `v1.3.1-hardened` 改为 `v1.3.2-alt.1`；许可证 badge 由 `License-MIT` 改为 `License-unspecified`，末行 `[MIT License](LICENSE)` 死链改为「未声明」说明段。上游无 LICENSE，声称 MIT 属单方面替上游授权
 - 新增 `scripts/build.sh` — 环境校验 → vet → test → 交叉编译 → 可复现打包 → sha256，强制 `v<基线>-alt.<N>` 格式，并校验版本已注入产物。实测同一版本连续两次构建 sha256 完全一致（`9e4aee59…`），满足规范 C6
 - 新增 `scripts/deploy.sh` — 本地与远端双向 sha256 校验、自动备份、失败回滚；不修改任何 JSON 配置
 - 新增 `.gitignore` — 排除 `data/`、`pid.pid`、`*.log`、`dist/`、产物包

@@ -1,4 +1,4 @@
-> **本地修复版 v1.3.1-hardened**：修复内容、升级步骤与最新验证结果见 [HARDENING.md](HARDENING.md)。此前界面重构说明见 [REFACTOR.md](REFACTOR.md)。本地修复尚未发布到上游；下方上游安装命令不会自动取得本修复版，请使用随附安装包。
+> **本地自维护分支 v1.3.2-alt.1**（基于上游 `v1.3.2` = `4135bab`）：开工前先读 [AGENTS.md](AGENTS.md) 与 [docs/项目规范.md](docs/项目规范.md)。版本变更见 [CHANGELOG.md](CHANGELOG.md)，历史加固说明见 [HARDENING.md](HARDENING.md)，界面重构说明见 [REFACTOR.md](REFACTOR.md)。本地改动未提交上游；下方上游安装命令不会取得本分支的改动，请使用 `scripts/build.sh` 产出的包。
 
 <p align="center">
   <h1 align="center">🚀 朱雀面板 LightPanel</h1>
@@ -6,7 +6,7 @@
   <p align="center">
     <img src="https://img.shields.io/badge/version-v1.3.1--hardened-blue.svg" alt="Version">
     <img src="https://img.shields.io/badge/Go-1.25+-00ADD8.svg?logo=go" alt="Go">
-    <img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License">
+    <img src="https://img.shields.io/badge/License-unspecified-lightgrey.svg" alt="License: 未声明">
     <img src="https://img.shields.io/badge/Platform-Linux%2FARM%2FOpenWrt-00ADD8.svg?logo=linux" alt="Platform">
   </p>
 </p>
@@ -203,4 +203,10 @@ handlers/
 
 ## 📄 许可证
 
-[MIT License](LICENSE)
+**未声明（No License Declared）**
+
+上游 `MyUI0/lightpanel` 的 `main` / `test` / 各 tag 均**不含 LICENSE 文件**，本项目作为其自维护 fork，**未获明示授权进行再分发**。
+
+- 本仓库仅供**自用部署**，不对外声明任何开源许可证（原文误标 `MIT`，已于 2026-12-11 更正，见 `CHANGELOG.md`）
+- 如需公开或分发本仓库或其构建产物，请先向上游作者提 issue 请求补充 LICENSE
+- 在获得明示授权之前，任何人不得将本仓库内容用于再分发
