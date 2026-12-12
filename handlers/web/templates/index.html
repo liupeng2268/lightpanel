@@ -6,12 +6,22 @@
 {{if .FailInfo}}<div class="fail-card"><h4>启动异常 · {{.FailInfo.Name}}</h4>{{if .FailInfo.Deps}}<p>可能缺少依赖：{{range .FailInfo.Deps}}{{.}} {{end}}</p>{{end}}<details><summary>查看错误详情</summary><pre>{{.FailInfo.Log}}</pre></details></div>{{end}}
 {{if .CreateErr}}<div class="alert alert-error">{{.CreateErr}}</div>{{end}}
 <div id="activeTaskBanner" class="alert" style="display:none"><p id="activeTaskMsg">正在创建…</p><div class="progress-bar"><div class="progress-fill" id="activeTaskFill"></div></div></div>
-<section class="metrics" aria-label="系统资源">
+<div class="filter-tabs" role="tablist" aria-label="资源视图" style="margin-bottom:8px"><button class="filter-tab" role="tab" aria-selected="true" data-scope="host">主机</button>{{if .Ctr.Detected}}<button class="filter-tab" role="tab" aria-selected="false" data-scope="container">容器</button>{{end}}</div>
+<section class="metrics" aria-label="系统资源（主机）" data-scope-panel="host">
 <div class="metric"><div class="metric-label">CPU 使用率 <span>01</span></div><div class="metric-value"><span data-metric="cpu">{{.Cpu}}</span><small>%</small></div><div class="meter"><span data-meter="cpu" style="width:{{.Cpu}}%"></span></div></div>
 <div class="metric"><div class="metric-label">内存使用率 <span>02</span></div><div class="metric-value"><span data-metric="mem">{{.Mem}}</span><small>%</small></div><div class="meter"><span data-meter="mem" style="width:{{.Mem}}%"></span></div></div>
 <div class="metric"><div class="metric-label">磁盘使用率 <span>03</span></div><div class="metric-value"><span data-metric="disk">{{.Disk}}</span><small>%</small></div><div class="meter"><span data-meter="disk" style="width:{{.Disk}}%"></span></div></div>
 <div class="metric"><div class="metric-label">系统进程 <span>04</span></div><div class="metric-value"><span data-metric="processes">{{.ProcNum}}</span><small>个</small></div><div class="metric-note">主机当前进程总数</div></div>
 </section>
+{{if .Ctr.Detected}}
+<section class="metrics" aria-label="容器资源" data-scope-panel="container" style="display:none">
+<div class="metric"><div class="metric-label">内存占用 <span>01</span></div><div class="metric-value"><span data-ctr-metric="mem_used_percent">{{.Ctr.MemPercent}}</span><small>%</small></div><div class="meter"><span data-ctr-meter="mem_used_percent" style="width:{{.Ctr.MemPercent}}%"></span></div><div class="metric-note" data-ctr-text="mem_pair">{{.Ctr.MemUsedText}} / {{.Ctr.MemLimitText}}</div></div>
+<div class="metric"><div class="metric-label">CPU 占用 <span>02</span></div><div class="metric-value"><span data-ctr-metric="cpu_used_percent">{{.Ctr.CPUPercent}}</span><small>%</small></div><div class="meter"><span data-ctr-meter="cpu_used_percent" style="width:{{.Ctr.CPUPercent}}%"></span></div><div class="metric-note" data-ctr-text="cores">配额 {{.Ctr.CPUCoresText}} 核</div></div>
+<div class="metric"><div class="metric-label">PIDs <span>03</span></div><div class="metric-value"><span data-ctr-metric="pids_current">{{.Ctr.PidsUsed}}</span><small>个</small></div><div class="metric-note" data-ctr-text="pids_limit">上限 {{.Ctr.PidsLimitText}}</div></div>
+<div class="metric"><div class="metric-label">Swap <span>04</span></div><div class="metric-value"><span data-ctr-text="swap_used">{{.Ctr.SwapUsedText}}</span></div><div class="metric-note" data-ctr-text="swap_pair">上限 {{.Ctr.SwapLimitText}}</div></div>
+</section>
+<div class="metric-note" data-scope-panel="container" style="margin:-4px 0 12px" data-ctr-text="meta">容器 {{.Ctr.ID}}{{if .Ctr.OS}} · {{.Ctr.OS}}{{end}} · 峰值 {{.Ctr.MemPeakText}} ·〈主机〉视图的 CPU/内存/磁盘为宿主机数据，容器磁盘无独立配额</div>
+{{end}}
 <div class="overview-footer"><span>主机已运行 {{.Uptime}} · <span id="refreshStatus">每 5 秒自动更新</span></span><a href="/system">查看系统监控 ↗</a></div>
 <section aria-label="应用列表"><div class="section-heading"><h2>我的应用 <span class="count-label">{{len .Apps}} 个应用</span></h2><button id="refreshBtn" class="btn btn-ghost btn-sm">刷新状态</button></div>
 <div class="app-toolbar"><div class="filter-tabs" role="tablist" aria-label="按状态筛选"><button class="filter-tab" role="tab" aria-selected="true" data-filter="all">全部 <span id="countAll">{{len .Apps}}</span></button><button class="filter-tab" role="tab" aria-selected="false" data-filter="running">运行中 <span id="countRunning">0</span></button><button class="filter-tab" role="tab" aria-selected="false" data-filter="stopped">已停止 <span id="countStopped">0</span></button></div><div class="search-wrap"><input type="search" id="appSearch" placeholder="搜索名称或启动命令…" aria-label="搜索应用" class="input"><button id="selectAllBtn" class="btn btn-ghost btn-sm">全选</button></div></div>

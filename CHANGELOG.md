@@ -2,6 +2,32 @@
 
 版本格式遵循 `docs/项目规范.md` 条款 C2：`v<上游基线>-alt.<N>`。每个版本段与 git tag 一一对应（F4）。
 
+## [v1.3.2-alt.3] - 2026-12-12
+
+**上游基线**：`v1.3.2` = `4135bab`
+
+### 新增
+
+- **容器资源视图**（首页统计卡新增「主机 / 容器」切换，规范 F3「实现与文档一致」）。原实现的 CPU / 内存 / 磁盘三项在容器内读的是宿主数据：`/proc/meminfo` 报 187.8 GiB、`/proc/stat` 有 32 个 cpu 行、`statfs` 报宿主 3.5 T 盘，而沙盒 cgroup 实际只有 4.4 GiB 内存与 1.26 核 CPU 配额——容器内存真实占用 4.2% 时面板会显示约 55%，误差约 13 倍。新增 cgroup 视角：
+  - 内存取 `memory.max` / `memory.current` / `memory.peak`，占比以**容器限额**为分母；
+  - CPU 取 `cpu.max` 换算核数，用量用 `cpu.stat` 的 `usage_usec` 每 2 秒差分，分母为配额而非宿主核数；
+  - PIDs 取 `pids.current` / `pids.max`，Swap 取 `memory.swap.*`；
+  - cgroup v2 优先、v1 路径回退（`memory/memory.limit_in_bytes`、`cpu/cpu.cfs_quota_us`、`cpuacct/cpuacct.usage`）；`max` 与 v1 的 8 EiB 魔数一律判为「不限」，不当作 0 显示；
+  - 非容器环境 `Detected=false`，模板隐藏切换按钮并保留原有主机视图，不显示 0 值。
+- **`GET /api/container`**（鉴权包装，只读、`no-store`），返回 cgroup 原始限额与用量；`/api/overview` 在原字段基础上新增 `container` 字段，`cpu` / `mem` / `disk` / `apps` 语义不变，保持向后兼容。
+- **首页与「系统监控」页同时改造**：首页统计区新增「主机 / 容器」切换，容器视图随 `/api/overview` 每 5 秒刷新（`apps.js` 内 `refreshContainer`，字节格式化与后端 `formatSize` 口径一致）；`/system` 为整页 5 秒重载，改为两组指标上下并列，避免切换状态被重载重置。两处均标注「〈主机〉视图的 CPU/内存/磁盘为宿主机数据，容器磁盘无独立配额」，避免误读。
+- 新增 `handlers/container.go`；cgroup 根目录支持 `LIGHTPANEL_CGROUP_ROOT` 覆盖（默认 `/sys/fs/cgroup`），仅为可测试性存在——Windows 开发机无 cgroup，测试可指向临时目录构造真实文件布局。
+
+### 测试
+
+- 新增 `handlers/container_test.go`，11 条用例覆盖：`max` 语义、`cpu.max` 的 quota/period 换算（含实测 1.26 核）、v1 纳秒→微秒换算、越界保护、`Detected` 与限额一致性、接口 200/405 与 JSON 结构、ID 截断；并用**实测沙盒数值**构造 cgroup v2 与 v1 两套临时文件布局做端到端解析断言（197 MB / 4.4 GiB → 4%、`max` → 不限、v1 8 EiB 魔数 → 非容器）
+- 新增模板渲染用例：Windows 开发机上 `Detected` 恒为 false，容器分支永不被 `TestAllTemplatesRender` 覆盖，故用构造视图单独断言首页与 `/system` 的容器 DOM 存在且文案正确
+- `go vet ./...` 0 告警；`go test ./... -count=1` 全绿（23.3s）
+
+### 附注
+
+`handlers/tpl_index.go`、`tpl_settings.go` 等 `tpl_*.go` 中的 `htmlXxx` 变量**未被注册也未引用**：实际模板由 `templates.go` 用 `embed.ParseFS("web/templates/*.html")` 加载，`refactor_test.go` 亦按模板名渲染。这批变量是历次重构残留的死代码，与 `web/templates/` 已明显分叉（前者用 `.stat-card`，后者用 `.metrics`），改它们不生效。本次前端改动一律落在 `web/templates/` 与 `web/static/`；是否删除这批死代码需单独确认。
+
 ## [v1.3.2-alt.2] - 2026-12-11
 
 **上游基线**：`v1.3.2` = `4135bab`

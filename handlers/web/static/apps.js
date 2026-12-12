@@ -33,12 +33,35 @@
  $('selectAllBtn').addEventListener('click',()=>{const visible=items().filter(i=>!i.hidden);const checked=visible.length>0&&visible.every(i=>i.querySelector('.app-cb').checked);visible.forEach(i=>i.querySelector('.app-cb').checked=!checked);selection();});
  $('cancelSelectBtn').addEventListener('click',()=>{items().forEach(i=>i.querySelector('.app-cb').checked=false);selection();});
  document.addEventListener('change',e=>{if(e.target.matches('.app-cb'))selection();});
+ document.querySelectorAll('[data-scope]').forEach(button=>button.addEventListener('click',()=>{
+  document.querySelectorAll('[data-scope]').forEach(b=>b.setAttribute('aria-selected',String(b===button)));
+  document.querySelectorAll('[data-scope-panel]').forEach(panel=>{panel.style.display=panel.dataset.scopePanel===button.dataset.scope?(panel.tagName==='SECTION'?'grid':'block'):'none';});
+ }));
+ function bytesText(n){
+  if(!n||n<0)return '0 B';
+  const units=['B','KB','MB','GB','TB'];let value=n,index=0;
+  while(value>=1024&&index<units.length-1){value/=1024;index++;}
+  return value.toFixed(1)+' '+units[index];
+ }
+ function refreshContainer(ctr){
+  if(!ctr||!ctr.detected)return;
+  document.querySelectorAll('[data-ctr-metric]').forEach(el=>{const value=ctr[el.dataset.ctrMetric];if(typeof value==='number')el.textContent=value;});
+  document.querySelectorAll('[data-ctr-meter]').forEach(el=>{const value=ctr[el.dataset.ctrMeter];if(typeof value==='number')el.style.width=Math.max(0,Math.min(100,value))+'%';});
+  const put=(key,text)=>{document.querySelectorAll('[data-ctr-text='+key+']').forEach(el=>el.textContent=text);};
+  put('mem_pair',bytesText(ctr.mem_used_bytes)+' / '+(ctr.mem_limit_bytes>0?bytesText(ctr.mem_limit_bytes):'不限'));
+  put('cores','配额 '+(ctr.cpu_limit_cores>0?ctr.cpu_limit_cores.toFixed(2)+' 核':'不限'));
+  put('pids_limit','上限 '+(ctr.pids_limit>0?ctr.pids_limit:'不限'));
+  put('swap_used',bytesText(ctr.swap_used_bytes));
+  put('swap_pair','上限 '+(ctr.swap_limit_bytes>0?bytesText(ctr.swap_limit_bytes):'不限'));
+  put('meta','容器 '+ctr.id+(ctr.os?' · '+ctr.os:'')+' · 峰值 '+bytesText(ctr.mem_peak_bytes)+' ·〈主机〉视图的 CPU/内存/磁盘为宿主机数据，容器磁盘无独立配额');
+ }
  async function refresh(){
   if(refreshing)return;refreshing=true;
   try {
    const data=await(await LP.request('/api/overview')).json();
    document.querySelectorAll('[data-metric]').forEach(el=>el.textContent=data[el.dataset.metric]);
    document.querySelectorAll('[data-meter]').forEach(el=>el.style.width=Math.max(0,Math.min(100,data[el.dataset.meter]))+'%');
+   refreshContainer(data.container);
    items().forEach(item=>{
     const state=data.apps[item.dataset.name];if(!state){item.remove();return;}
     const running=state.status==='运行中';item.dataset.status=running?'running':'stopped';

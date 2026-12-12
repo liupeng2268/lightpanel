@@ -40,5 +40,7 @@ func apiOverview(w http.ResponseWriter, r *http.Request) {
 	pids, _ := process.Pids()
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	_ = json.NewEncoder(w).Encode(map[string]any{"cpu": getCpuPercent(), "mem": memory, "disk": diskPercent, "processes": len(pids), "apps": states, "updated_at": time.Now().Unix()})
+	// cpu/mem/disk 是宿主机视角（/proc 数据源），保持原字段与语义不变以兼容旧调用方；
+	// container 是 cgroup 视角，反映本容器真实限额与用量。
+	_ = json.NewEncoder(w).Encode(map[string]any{"cpu": getCpuPercent(), "mem": memory, "disk": diskPercent, "processes": len(pids), "apps": states, "container": collectContainerStats(), "updated_at": time.Now().Unix()})
 }
