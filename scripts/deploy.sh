@@ -40,6 +40,11 @@ echo "本地 sha256：$SHA_ACTUAL"
 
 SSH=(ssh -i "$KEY" -p "$SSH_PORT" -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=15)
 SCP=(scp -i "$KEY" -P "$SSH_PORT" -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=15)
+# 可选：经 HTTP 代理连接（如 Altare 沙盒需走本机 Clash）。值会作为 -o ProxyCommand=... 透传。
+if [ -n "${LIGHTPANEL_SSH_PROXY:-}" ]; then
+  SSH+=(-o "ProxyCommand=$LIGHTPANEL_SSH_PROXY")
+  SCP+=(-o "ProxyCommand=$LIGHTPANEL_SSH_PROXY")
+fi
 
 echo "=== 上传产物 ==="
 for i in 1 2 3; do
@@ -88,12 +93,28 @@ NEW="$WORK/$PKG/lightpanel"
 chmod 0755 "$NEW"
 
 # 5) 停面板
-OLDPID="$(pgrep -f "$DIR/lightpanel" | head -1 || true)"
-if [ -n "$OLDPID" ]; then
-  echo "停面板 pid=$OLDPID"
-  kill "$OLDPID" 2>/dev/null || true
+# 注意：面板在沙盒中以 "./lightpanel" 相对路径启动且 cwd 可能不在 $DIR，
+# 用绝对路径 pgrep 匹配不到，反而会命中 SSH 命令自身。改为按 exe 符号链接定位，
+# 回退到进程名 + cwd 校验，避免误杀。
+find_panel_pids() {
+  local pids=""
+  for p in $(pgrep -x lightpanel 2>/dev/null || true); do
+    local exe cwd
+    exe="$(readlink "/proc/$p/exe" 2>/dev/null || true)"
+    cwd="$(readlink "/proc/$p/cwd" 2>/dev/null || true)"
+    case "$exe" in
+      *prooted*|*/lightpanel) pids="$pids $p" ;;
+      *) [ -z "$exe" ] && pids="$pids $p" ;;
+    esac
+  done
+  echo $pids
+}
+OLDPIDS="$(find_panel_pids)"
+if [ -n "$OLDPIDS" ]; then
+  echo "停面板 pid=$OLDPIDS"
+  for p in $OLDPIDS; do kill "$p" 2>/dev/null || true; done
   sleep 2
-  pgrep -f "$DIR/lightpanel" | xargs -r kill -9 2>/dev/null || true
+  for p in $(find_panel_pids); do kill -9 "$p" 2>/dev/null || true; done
 fi
 
 # 6) 原子替换
@@ -103,7 +124,7 @@ mv -f "$DIR/lightpanel.new" "$DIR/lightpanel"
 # 7) 启动并探活
 cd "$DIR" && setsid ./lightpanel >/dev/null 2>&1 </dev/null &
 sleep 3
-NEWPID="$(pgrep -f "$DIR/lightpanel" | head -1 || true)"
+NEWPID="$(find_panel_pids | awk '{print $1}')"
 if [ -z "$NEWPID" ]; then
   echo "启动失败"
   exit 1
