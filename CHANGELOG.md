@@ -18,11 +18,24 @@
 - **首页与「系统监控」页同时改造**：首页统计区新增「主机 / 容器」切换，容器视图随 `/api/overview` 每 5 秒刷新（`apps.js` 内 `refreshContainer`，字节格式化与后端 `formatSize` 口径一致）；`/system` 为整页 5 秒重载，改为两组指标上下并列，避免切换状态被重载重置。两处均标注「〈主机〉视图的 CPU/内存/磁盘为宿主机数据，容器磁盘无独立配额」，避免误读。
 - 新增 `handlers/container.go`；cgroup 根目录支持 `LIGHTPANEL_CGROUP_ROOT` 覆盖（默认 `/sys/fs/cgroup`），仅为可测试性存在——Windows 开发机无 cgroup，测试可指向临时目录构造真实文件布局。
 
+### 修复
+
+- **`scripts/deploy.sh` 启动面板时漏传 `LIGHTPANEL_PORT`，导致每次部署都误报「启动失败」**。沙盒用 `LIGHTPANEL_PORT=31957` 覆盖默认 `31956`，而 `31956` 被 Caddy 占用：脚本以裸环境启动新二进制 → `listen tcp 127.0.0.1:31956: bind: address already in use` → 进程立即退出，实际是 `watchdog.sh`（自带 `LIGHTPANEL_PORT=31957`）兜底拉起。表现为「脚本报失败、面板却在跑新版本」。修正：
+  1. 启动前从运行中进程的 `/proc/<pid>/environ` 读取 `LIGHTPANEL_PORT` / `LIGHTPANEL_HOST` / `LIGHTPANEL_DATA_DIR`；进程不在时静态解析 `/root/watchdog.sh`，最后才回落环境变量或配置默认值；
+  2. 启动与回滚统一走 `start_panel()`，按与 watchdog 相同的方式分离并写 `/root/lp_run.log`；
+  3. 探活改判据：不再看「进程是否存在」，改为轮询 `/health` 直到返回本次产物的版本号（版本从产物名解析），30 秒超时才算失败，并提示 `tail -20 /root/lp_run.log`。既容忍旧进程释放端口的延迟，也能识别「进程在但版本没换」的静默失败。
+
 ### 测试
 
 - 新增 `handlers/container_test.go`，11 条用例覆盖：`max` 语义、`cpu.max` 的 quota/period 换算（含实测 1.26 核）、v1 纳秒→微秒换算、越界保护、`Detected` 与限额一致性、接口 200/405 与 JSON 结构、ID 截断；并用**实测沙盒数值**构造 cgroup v2 与 v1 两套临时文件布局做端到端解析断言（197 MB / 4.4 GiB → 4%、`max` → 不限、v1 8 EiB 魔数 → 非容器）
 - 新增模板渲染用例：Windows 开发机上 `Detected` 恒为 false，容器分支永不被 `TestAllTemplatesRender` 覆盖，故用构造视图单独断言首页与 `/system` 的容器 DOM 存在且文案正确
 - `go vet ./...` 0 告警；`go test ./... -count=1` 全绿（23.3s）
+
+### 部署验证（2026-12-12，Altare 沙盒）
+
+- 经免代理 SSH 通道部署（`scripts/deploy.sh 127.0.0.1 2222 ...`，全程不设代理变量）：双端 sha256 `d658724f…` 一致，备份 `/root/lightpanel.bak-20261212-144112`，`/health` 版本校验通过，`OpenList` 随面板自启恢复为 1 实例
+- 同屏对照实测（同一时刻）：主机视图 `mem=55% cpu=65% disk=30% procs=31`；容器视图 `mem=6% cpu=0% pids=91/512 limit=4.4 GiB cores=1.26 swap=不限`。两者差异即本次修复要解决的问题
+- 公网隧道复核：`/?v=<ts>` 302（跳登录页，符合预期）
 
 ### 附注
 

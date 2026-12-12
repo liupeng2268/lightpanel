@@ -38,6 +38,15 @@ if [ "$SHA_LOCAL" != "$SHA_ACTUAL" ]; then
 fi
 echo "本地 sha256：$SHA_ACTUAL"
 
+# 从产物名取版本（lightpanel-v1.3.2-alt.3-linux-amd64.tar.gz → v1.3.2-alt.3），
+# 用于远端探活时核对 /health 返回的版本，确保新二进制真的生效。
+VERSION="$(
+  basename "$ARTIFACT" .tar.gz |
+    sed -n 's/^lightpanel-\(.*\)-linux-[a-z0-9]*$/\1/p'
+)"
+[ -n "$VERSION" ] || { echo "无法从产物名解析版本：$ARTIFACT" >&2; exit 2; }
+echo "目标版本：$VERSION"
+
 SSH=(ssh -i "$KEY" -p "$SSH_PORT" -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=15)
 SCP=(scp -i "$KEY" -P "$SSH_PORT" -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=15)
 # 可选：经 HTTP 代理连接（如 Altare 沙盒需走本机 Clash）。值会作为 -o ProxyCommand=... 透传。
@@ -53,10 +62,11 @@ for i in 1 2 3; do
 done
 
 echo "=== 远端执行 ==="
-timeout 180 "${SSH[@]}" "root@$HOST" bash -s -- "$SHA_ACTUAL" "$REMOTE_DIR" <<'REMOTE'
+timeout 180 "${SSH[@]}" "root@$HOST" bash -s -- "$SHA_ACTUAL" "$REMOTE_DIR" "$VERSION" <<'REMOTE'
 set -euo pipefail
 SHA_WANT="$1"
 DIR="$2"
+VERSION_WANT="$3"
 ART=/root/lightpanel-artifact.tar.gz
 TS="$(date +%Y%m%d-%H%M%S)"
 PKG="$(basename "$ART" .tar.gz)"
@@ -78,7 +88,13 @@ rollback() {
   echo "!! 回滚到 /root/lightpanel.bak-$TS"
   cp -a "/root/lightpanel.bak-$TS" "$BIN"
   pkill -f "$DIR/lightpanel" 2>/dev/null || true
-  cd "$DIR" && setsid ./lightpanel >/dev/null 2>&1 </dev/null &
+  # 回滚同样要带端口环境，否则回滚后也起不来（见下方 PANEL_PORT 说明）
+  (
+    if [ -n "${PANEL_PORT:-}" ]; then export LIGHTPANEL_PORT="$PANEL_PORT"; fi
+    if [ -n "${PANEL_HOST:-}" ]; then export LIGHTPANEL_HOST="$PANEL_HOST"; fi
+    if [ -n "${PANEL_DATA:-}" ]; then export LIGHTPANEL_DATA_DIR="$PANEL_DATA"; fi
+    cd "$DIR" && setsid nohup ./lightpanel >>/root/lp_run.log 2>&1 </dev/null &
+  )
   echo "!! 已回滚"
 }
 trap rollback ERR
@@ -110,6 +126,37 @@ find_panel_pids() {
   echo $pids
 }
 OLDPIDS="$(find_panel_pids)"
+
+# 启动前必须拿到面板实际使用的环境：沙盒用 LIGHTPANEL_PORT=31957 覆盖了默认 31956，
+# 而 31956 被 Caddy 占用。漏传环境会让新进程 bind 失败退出，只能等 watchdog 兜底拉起——
+# 之前「启动失败」但面板后来又在跑，就是这个原因。
+PANEL_PORT=""
+PANEL_HOST=""
+PANEL_DATA=""
+if [ -n "$OLDPIDS" ]; then
+  for p in $OLDPIDS; do
+    PANEL_PORT="$(tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | sed -n 's/^LIGHTPANEL_PORT=//p' | head -1)"
+    PANEL_HOST="$(tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | sed -n 's/^LIGHTPANEL_HOST=//p' | head -1)"
+    PANEL_DATA="$(tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | sed -n 's/^LIGHTPANEL_DATA_DIR=//p' | head -1)"
+    [ -n "$PANEL_PORT" ] && break
+  done
+fi
+# 兜底：watchdog.sh 是沙盒侧启动行的真实来源，静态解析一次
+if [ -z "$PANEL_PORT" ] && [ -f /root/watchdog.sh ]; then
+  PANEL_PORT="$(sed -n 's/.*LIGHTPANEL_PORT=\([0-9][0-9]*\).*/\1/p' /root/watchdog.sh | head -1)"
+fi
+PANEL_PORT="${PANEL_PORT:-${LIGHTPANEL_PORT:-31956}}"
+echo "面板端口：$PANEL_PORT"
+
+start_panel() {
+  (
+    if [ -n "$PANEL_HOST" ]; then export LIGHTPANEL_HOST="$PANEL_HOST"; fi
+    if [ -n "$PANEL_DATA" ]; then export LIGHTPANEL_DATA_DIR="$PANEL_DATA"; fi
+    export LIGHTPANEL_PORT="$PANEL_PORT"
+    cd "$DIR" && setsid nohup ./lightpanel >>/root/lp_run.log 2>&1 </dev/null &
+  )
+}
+
 if [ -n "$OLDPIDS" ]; then
   echo "停面板 pid=$OLDPIDS"
   for p in $OLDPIDS; do kill "$p" 2>/dev/null || true; done
@@ -122,14 +169,26 @@ cp -a "$NEW" "$DIR/lightpanel.new"
 mv -f "$DIR/lightpanel.new" "$DIR/lightpanel"
 
 # 7) 启动并探活
-cd "$DIR" && setsid ./lightpanel >/dev/null 2>&1 </dev/null &
-sleep 3
-NEWPID="$(find_panel_pids | awk '{print $1}')"
-if [ -z "$NEWPID" ]; then
-  echo "启动失败"
+# 判定标准改为 /health 返回本次版本号，而不是「进程是否存在」：
+# ① 旧进程释放端口有延迟，新进程可能先失败一次再由 watchdog 拉起；
+# ② 进程在但版本没换（mv 未生效）同样是失败，只看 PID 会漏判。
+start_panel
+HEALTH=""
+for _ in $(seq 1 30); do
+  sleep 1
+  HEALTH="$(curl -s --max-time 2 "http://127.0.0.1:$PANEL_PORT/health" 2>/dev/null || true)"
+  case "$HEALTH" in
+    *"\"version\":\"$VERSION_WANT\""*) break ;;
+  esac
+  HEALTH=""
+done
+if [ -z "$HEALTH" ]; then
+  echo "启动失败：30 秒内 /health 未返回 $VERSION_WANT（最后响应：无）"
+  echo "排查：tail -20 /root/lp_run.log"
   exit 1
 fi
-echo "新面板 pid=$NEWPID"
+NEWPID="$(find_panel_pids | awk '{print $1}')"
+echo "新面板 pid=${NEWPID:-未知}，/health 版本校验通过：$VERSION_WANT"
 
 trap - ERR
 echo "=== 部署成功（备份 /root/lightpanel.bak-$TS）==="
