@@ -199,6 +199,7 @@ func indexPage(w http.ResponseWriter, r *http.Request) {
 		"Disk":       diskVal,
 		"ProcNum":    len(procs),
 		"Uptime":     uptimeStr,
+		"Ctr":        buildContainerView(),
 		"BgUrl":      bgConfig.URL,
 		"Sidebar":    template.HTML(sidebarHTML("/")),
 		"Topbar":     template.HTML(topbarHTML("应用管理")),
@@ -241,6 +242,7 @@ func systemPage(w http.ResponseWriter, r *http.Request) {
 		"Disk":    diskVal,
 		"ProcNum": len(list),
 		"Procs":   list,
+		"Ctr":     buildContainerView(),
 		"Sidebar": template.HTML(sidebarHTML("/system")),
 		"Topbar":  template.HTML(topbarHTML("系统监控")),
 	})

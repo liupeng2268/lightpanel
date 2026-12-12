@@ -16,12 +16,23 @@
 <div class="main">
 {{.Topbar}}
 <div class="content">
+<div style="font-size:0.7rem;color:var(--text2);margin-bottom:0.4rem">主机视图（读 /proc 与 statfs，容器内为宿主机数据）</div>
 <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:0.6rem;margin-bottom:1rem">
 <div class="card stat-card"><div class="stat-value">{{.Cpu}}%</div><div class="stat-label"><i class="fa-solid fa-microchip" style="margin-right:0.2rem"></i>CPU</div></div>
 <div class="card stat-card"><div class="stat-value">{{.Mem}}%</div><div class="stat-label"><i class="fa-solid fa-memory" style="margin-right:0.2rem"></i>内存</div></div>
 <div class="card stat-card"><div class="stat-value">{{.Disk}}%</div><div class="stat-label"><i class="fa-solid fa-hard-drive" style="margin-right:0.2rem"></i>磁盘</div></div>
 <div class="card stat-card"><div class="stat-value">{{.ProcNum}}</div><div class="stat-label"><i class="fa-solid fa-list" style="margin-right:0.2rem"></i>进程</div></div>
 </div>
+{{if .Ctr.Detected}}
+<div style="font-size:0.7rem;color:var(--text2);margin-bottom:0.4rem">容器视图（读 cgroup，反映本容器限额与用量）</div>
+<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:0.6rem;margin-bottom:0.5rem">
+<div class="card stat-card"><div class="stat-value">{{.Ctr.MemPercent}}%</div><div class="stat-label"><i class="fa-solid fa-memory" style="margin-right:0.2rem"></i>内存·占限额</div><div class="metric-note">{{.Ctr.MemUsedText}} / {{.Ctr.MemLimitText}}</div></div>
+<div class="card stat-card"><div class="stat-value">{{.Ctr.CPUPercent}}%</div><div class="stat-label"><i class="fa-solid fa-microchip" style="margin-right:0.2rem"></i>CPU·占配额</div><div class="metric-note">配额 {{.Ctr.CPUCoresText}} 核</div></div>
+<div class="card stat-card"><div class="stat-value">{{.Ctr.PidsUsed}}</div><div class="stat-label"><i class="fa-solid fa-list" style="margin-right:0.2rem"></i>PIDs</div><div class="metric-note">上限 {{.Ctr.PidsLimitText}}</div></div>
+<div class="card stat-card"><div class="stat-value">{{.Ctr.SwapUsedText}}</div><div class="stat-label"><i class="fa-solid fa-arrows-rotate" style="margin-right:0.2rem"></i>Swap</div><div class="metric-note">上限 {{.Ctr.SwapLimitText}}</div></div>
+</div>
+<div style="font-size:0.7rem;color:var(--text2);margin-bottom:1rem">容器 {{.Ctr.ID}}{{if .Ctr.OS}} · {{.Ctr.OS}}{{end}} · 内存峰值 {{.Ctr.MemPeakText}} · 容器磁盘无独立配额</div>
+{{end}}
 <div class="glass" style="padding:1rem">
 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.8rem">
 <h3 style="font-size:0.9rem;font-weight:600;color:var(--text)">进程列表</h3>

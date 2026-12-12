@@ -150,7 +150,7 @@ func TestRestoreRejectsInvalidConfig(t *testing.T) {
 
 func TestAllTemplatesRender(t *testing.T) {
 	InitTemplates()
-	data := map[string]any{"Apps": map[string]models.Project{"a\"<b": {Cmd: "./run --x <value>", Status: "已停止"}}, "Cpu": 1, "Mem": 2, "Disk": 3, "ProcNum": 4, "LockTime": 0, "Sources": []models.StoreSource{}, "Tasks": []models.DownloadTask{}, "History": []models.DownloadHistory{}, "Procs": []models.ProcInfo{}, "Pages": []string{}, "Name": "a\"<b", "App": models.StoreApp{}, "CSRFToken": "test"}
+	data := map[string]any{"Apps": map[string]models.Project{"a\"<b": {Cmd: "./run --x <value>", Status: "已停止"}}, "Cpu": 1, "Mem": 2, "Disk": 3, "ProcNum": 4, "Ctr": buildContainerView(), "LockTime": 0, "Sources": []models.StoreSource{}, "Tasks": []models.DownloadTask{}, "History": []models.DownloadHistory{}, "Procs": []models.ProcInfo{}, "Pages": []string{}, "Name": "a\"<b", "App": models.StoreApp{}, "CSRFToken": "test"}
 	for _, name := range []string{"index", "login", "store", "store_params", "source", "system", "log_list", "log", "setting", "edit", "downloads", "analyze"} {
 		t.Run(name, func(t *testing.T) {
 			local := make(map[string]any)
