@@ -24,6 +24,14 @@
 
 > 过程中修正一处测试自身的死锁：用例在外层持有 `appOpMu` 后又调用内部同样加锁的 `StopAllManagedApps()`。生产代码从信号 goroutine 调用，不持锁，无此问题。
 
+### 部署验证（2026-12-12，Altare 沙盒）
+
+- 守护权切换：`watchdog.sh` 移除 OpenList 直接启动行（原为 `setsid nohup ./openlist server`），`apps.json` 恢复 `auto_start=true`；面板成为 OpenList 唯一所有者（规范 E1）
+- `scripts/deploy.sh` 修正：新增 `LIGHTPANEL_SSH_PROXY` 支持经 HTTP 代理连接；面板进程识别从绝对路径 `pgrep` 改为按 exe/cwd 定位——沙盒以 `./lightpanel` 相对路径启动，绝对路径模式匹配不到反而命中 SSH 命令自身，会导致替换后启动第二份。提交 `32eeb35`
+- 实机验证：三态认领自动把 `pid.pid` 从陈旧 8622 更新为真实进程；`/restart/OpenList` 返回 `{"ok":true}` 且 PID 实际变化；kill 面板后 `StopAllManagedApps()` 停子进程、watchdog 拉起面板、`autoStartApps()` 恢复 OpenList，最终各 1 实例；公网 `/login` 与 `/ol/` 均 200
+
+> 已知次要缺陷（待后续版本）：`autoStartApps()` 认领外部进程后未把 PID/状态写回 `apps.json`，磁盘状态滞后显示「已停止」，但 UI 实时重认领结果正确，不影响功能。
+
 ## [v1.3.2-alt.1] - 2026-12-11
 
 **上游基线**：`v1.3.2` = `4135bab`（`upstream` 分支 `test`）
