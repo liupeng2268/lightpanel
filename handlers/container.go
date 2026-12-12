@@ -45,6 +45,8 @@ type ContainerStats struct {
 	PidsCurrent    int64   `json:"pids_current"`
 	SwapLimitBytes uint64  `json:"swap_limit_bytes"`
 	SwapUsedBytes  uint64  `json:"swap_used_bytes"`
+	DiskQuotaBytes uint64  `json:"disk_quota_bytes"`
+	DiskDataBytes  int64   `json:"disk_data_bytes"`
 }
 
 var containerCPUPercent atomic.Int32
@@ -241,6 +243,9 @@ func collectContainerStats() ContainerStats {
 	}
 
 	stats.Detected = stats.MemLimitBytes > 0
+	// 磁盘不受 cgroup 管，配额靠启动方注入，用量只统计面板数据目录（口径见 container_disk.go）。
+	stats.DiskQuotaBytes = diskQuotaBytes()
+	stats.DiskDataBytes = dataDirUsageBytes()
 	return stats
 }
 
@@ -260,6 +265,9 @@ type containerView struct {
 	PidsLimitText string
 	SwapUsedText  string
 	SwapLimitText string
+	DiskValueText string
+	DiskNoteText  string
+	DiskPercent   int
 }
 
 func buildContainerView() containerView {
@@ -291,6 +299,7 @@ func buildContainerView() containerView {
 	if stats.SwapLimitBytes > 0 {
 		view.SwapLimitText = formatSize(int64(stats.SwapLimitBytes))
 	}
+	view.DiskValueText, view.DiskNoteText, view.DiskPercent = diskView(stats.DiskQuotaBytes, stats.DiskDataBytes)
 	return view
 }
 

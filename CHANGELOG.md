@@ -2,6 +2,37 @@
 
 版本格式遵循 `docs/项目规范.md` 条款 C2：`v<上游基线>-alt.<N>`。每个版本段与 git tag 一一对应（F4）。
 
+## [v1.3.2-alt.6] - 2026-12-12
+
+**上游基线**：`v1.3.2` = `4135bab`（`alt.4` / `alt.5` 为中间产物：`alt.4` 未透传配额环境，`alt.5` 已修但移动端栅格未覆盖，均被本版取代）
+
+### 新增
+
+- **容器磁盘配额卡片**：容器视图第 4 张卡由 Swap 换成「磁盘配额」，显示平台分配的 15.0 GB 与面板数据目录真实占用（实测 220.0 MB），Swap 用量并入卡片下方说明行；`/system` 的容器块同步扩为 5 张卡（内存 / CPU / PIDs / Swap / 磁盘配额）。
+- **`LIGHTPANEL_DISK_QUOTA_MB`**：平台磁盘配额（MiB）的注入变量，由 `scripts/deploy.sh` 透传、`/root/watchdog.sh` 常驻。缺失时卡片显示「未提供」并提示注入变量，不编造数字。
+- **`handlers/container_disk.go`**：配额解析 + 数据目录占用统计（`filepath.WalkDir`，仅累加普通文件，60 秒 TTL 缓存），`diskView()` 统一派生文案与百分比；`/api/container` 与 `/api/overview` 的 `container` 增加 `disk_quota_bytes` / `disk_data_bytes`。
+
+### 修复
+
+- **「应用管理」页点『容器』没反应**：根因是静态资源被两层缓存复用。`http.FileServer` 读嵌入文件时 `ModTime` 为零，既不发 `Last-Modified` 也不发 `ETag`；面板挂在 Cloudflare 后面，边缘节点长期复用旧 `apps.js`，而 HTML 是动态渲染的新版——结果是页面出现了新标签按钮，但对应的点击处理在那份旧脚本里根本不存在。实测抓到该状态：HTML 已含磁盘配额卡，底部说明文案却仍是旧版。修正三条：
+  1. `staticHandler` 改为按内容 sha256 下发 `ETag` + `Cache-Control: no-cache`，强制回源校验，内容不变回 304；
+  2. 模板统一改用 `{{asset "x.js"}}`，拼成 `/static/x.js?v=<静态资源内容指纹>`——查询串参与 CDN 缓存键，指纹一变即视为新资源，确定性绕开浏览器与边缘两层缓存（涉及 13 个模板、28 处引用）；
+  3. 新增 `handlers/asset_test.go` 守住「模板不得出现裸 `/static/` 引用」，避免回归。
+- **容器说明行在「主机」视图下也显示**：该 `div` 缺省 `display:none`，只有点过标签才会被 JS 收起；补上内联隐藏，首屏即与主机视图一致。
+- **`scripts/deploy.sh` 磁盘配额未透传**：`LIGHTPANEL_DISK_QUOTA_MB` 只在部署机设置，远端 heredoc 拿不到；改为第 4 个位置参数传入，启动与回滚均带 `PANEL_QUOTA`。
+- **`/system` 容器块在窄屏挤成 5 列**：`panel.css` 的移动端覆盖规则原本只匹配 `repeat(4`，补 `repeat(5` 后回落 2 列。
+
+### 测试
+
+- 新增 `handlers/container_disk_test.go`：配额解析（含空值 / 非数字 / 负数 / 前后空白）、无配额文案、超额封顶 100%、目录遍历跳过缺失根目录与只统计普通文件、静态资源 `ETag` + `304` 回源校验。
+- 更新 `handlers/container_test.go` 两页容器视图断言的字段与文案（新增「磁盘配额」「15.0 GB」、说明行初始隐藏）。
+- `go vet ./handlers/` 干净，`go test ./handlers/` 全通过。
+
+### 部署
+
+- `dist/lightpanel-v1.3.2-alt.6-linux-amd64.tar.gz`（sha256 `9455d79a…3175`）已部署沙盒，`/health` 版本核对通过；浏览器实测：主机视图无残留说明行、点『容器』正常切换并显示 15.0 GB 配额、`/system` 窄屏 2 列可读。
+- `/root/watchdog.sh` 启动行补 `LIGHTPANEL_DISK_QUOTA_MB=15360`（备份 `/root/watchdog.sh.bak-20261212-153434`），保证自愈重启后配额不丢。
+
 ## [v1.3.2-alt.3] - 2026-12-12
 
 **上游基线**：`v1.3.2` = `4135bab`

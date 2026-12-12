@@ -249,6 +249,7 @@ func TestIndexTemplateRendersContainerScope(t *testing.T) {
 		MemUsedText: "197.0 MB", MemLimitText: "4.4 GB", MemPeakText: "861.0 MB",
 		CPUCoresText: "1.26", PidsUsed: 92, PidsLimitText: "512",
 		SwapUsedText: "14.4 MB", SwapLimitText: "不限",
+		DiskValueText: "15.0 GB", DiskNoteText: "面板数据 345.2 MB · 总量由平台宿主侧统计", DiskPercent: 2,
 	}
 	data := map[string]any{
 		"Apps": map[string]models.Project{}, "Cpu": 1, "Mem": 2, "Disk": 3, "ProcNum": 4,
@@ -259,7 +260,7 @@ func TestIndexTemplateRendersContainerScope(t *testing.T) {
 	if err := htmlRender.ExecuteTemplate(&index, "index", data); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`data-scope="container"`, `data-ctr-metric="mem_used_percent"`, `data-ctr-text="cores"`, "1.26", "512", "Ubuntu 26.04.1 LTS"} {
+	for _, want := range []string{`data-scope="container"`, `data-ctr-metric="mem_used_percent"`, `data-ctr-text="cores"`, "1.26", "512", "Ubuntu 26.04.1 LTS", `data-ctr-text="disk_value"`, "15.0 GB", `data-scope-panel="container" style="display:none`} {
 		if !strings.Contains(index.String(), want) {
 			t.Fatalf("首页容器视图缺少 %q", want)
 		}
@@ -269,7 +270,7 @@ func TestIndexTemplateRendersContainerScope(t *testing.T) {
 	if err := htmlRender.ExecuteTemplate(&system, "system", data); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"容器视图", "内存·占限额", "配额 1.26 核", "上限 512"} {
+	for _, want := range []string{"容器视图", "内存·占限额", "配额 1.26 核", "上限 512", "磁盘配额", "15.0 GB"} {
 		if !strings.Contains(system.String(), want) {
 			t.Fatalf("系统监控页容器视图缺少 %q", want)
 		}
