@@ -177,6 +177,11 @@ func TestCollectContainerStatsFromCgroupV2(t *testing.T) {
 	writeCgroupFile(t, root, "pids.current", "92\n")
 	writeCgroupFile(t, root, "memory.swap.max", "max\n")
 	writeCgroupFile(t, root, "memory.swap.current", "14450688\n")
+	writeCgroupFile(t, root, "memory.swap.peak", "17432576\n")
+	// 以下三项为实测值：PSI 停滞几乎为零、无 OOM、匿名页重读 579 次。
+	writeCgroupFile(t, root, "memory.pressure", "some avg10=0.00 avg60=0.00 avg300=0.00 total=139527\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=134050\n")
+	writeCgroupFile(t, root, "memory.events", "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n")
+	writeCgroupFile(t, root, "memory.stat", "anon 55300096\nfile 223608832\nworkingset_refault_anon 579\npgmajfault 7322\n")
 	t.Setenv(cgroupRootEnv, root)
 	// 隔断真实 /proc：在 Linux 上跑测试时会读到真实 meminfo，
 	// 若宿主内存恰好接近 4.4 GiB，会被可信度校验判成「读到宿主 cgroup」。
@@ -200,6 +205,19 @@ func TestCollectContainerStatsFromCgroupV2(t *testing.T) {
 	}
 	if stats.SwapLimitBytes != 0 || stats.SwapUsedBytes != 14450688 {
 		t.Fatalf("Swap 解析错误: 已用 %d 上限 %d（max 应判为不限 0）", stats.SwapUsedBytes, stats.SwapLimitBytes)
+	}
+	if stats.SwapPeakBytes != 17432576 {
+		t.Fatalf("Swap 峰值 = %d，期望 17432576", stats.SwapPeakBytes)
+	}
+	// 压力信号：沙盒实测停滞为零、无 OOM、匿名页重读 579 次。
+	if stats.PressureSomePercent != 0 || stats.PressureFullPercent != 0 {
+		t.Fatalf("PSI 解析错误: some=%d full=%d，期望均为 0", stats.PressureSomePercent, stats.PressureFullPercent)
+	}
+	if stats.OOMKillCount != 0 {
+		t.Fatalf("OOM 次数 = %d，期望 0", stats.OOMKillCount)
+	}
+	if stats.RefaultAnonCount != 579 {
+		t.Fatalf("匿名页重读次数 = %d，期望 579", stats.RefaultAnonCount)
 	}
 }
 
@@ -252,8 +270,9 @@ func TestIndexTemplateRendersContainerScope(t *testing.T) {
 		MemPercent: 4, CPUPercent: 12,
 		MemUsedText: "197.0 MB", MemLimitText: "4.4 GB", MemPeakText: "861.0 MB",
 		CPUCoresText: "1.26", PidsUsed: 92, PidsLimitText: "512",
-		SwapUsedText: "14.4 MB", SwapLimitText: "不限",
+		SwapUsedText: "14.4 MB", SwapLimitText: "不限", SwapPeakText: "16.6 MB",
 		DiskNoteText: "面板数据 345.2 MB / 15.0 GB", DiskUsedPercent: 2,
+		PressurePercent: 0, PressureNoteText: "full 0% · OOM 0 次",
 	}
 	data := map[string]any{
 		"Apps": map[string]models.Project{}, "Cpu": 1, "Mem": 2, "Disk": 3, "ProcNum": 4,
@@ -274,10 +293,14 @@ func TestIndexTemplateRendersContainerScope(t *testing.T) {
 	if err := htmlRender.ExecuteTemplate(&system, "system", data); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"容器视图", "内存·占限额", "配额 1.26 核", "上限 512", "磁盘·占配额", "15.0 GB"} {
+	for _, want := range []string{"容器视图", "内存·占限额", "配额 1.26 核", "上限 512", "磁盘·占配额", "15.0 GB", "内存压力", "full 0% · OOM 0 次"} {
 		if !strings.Contains(system.String(), want) {
 			t.Fatalf("系统监控页容器视图缺少 %q", want)
 		}
+	}
+	// Swap 不再独立成卡（受限沙盒里无上限、占比算不出来），数值降级到说明行。
+	if !strings.Contains(system.String(), "Swap 14.4 MB / 不限（峰值 16.6 MB）") {
+		t.Fatal("Swap 数值应并入说明行，且带峰值")
 	}
 
 	// 占比不可计算时（无配额且 statfs 不可信）必须显示占位符，不能渲染成 0%——
@@ -294,6 +317,26 @@ func TestIndexTemplateRendersContainerScope(t *testing.T) {
 	}
 	if !strings.Contains(unknown.String(), `data-ctr-metric="disk_used_percent">—</span>`) {
 		t.Fatalf("占比未知时磁盘卡应显示占位符，实际渲染：%s", diskCardFragment(unknown.String()))
+	}
+
+	// PSI 缺失（内核 < 4.20 或未启用 CONFIG_PSI）时同样不能落成 0%——
+	// 0% 会被读成「完全没压力」，与磁盘卡的取舍一致。
+	data["Ctr"] = containerView{
+		Detected: true, ID: view.ID, MemPercent: 4, CPUPercent: 12,
+		MemUsedText: "197.0 MB", MemLimitText: "4.4 GB", CPUCoresText: "1.26",
+		PidsUsed: 92, PidsLimitText: "512", SwapUsedText: "14.4 MB", SwapLimitText: "不限",
+		DiskNoteText: "面板数据 345.2 MB / 15.0 GB", DiskUsedPercent: 2,
+		PressurePercent: pressureUnknown, PressureNoteText: "内核未提供 PSI",
+	}
+	var noPSI bytes.Buffer
+	if err := htmlRender.ExecuteTemplate(&noPSI, "system", data); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(noPSI.String(), `class="stat-value">—</div>`) {
+		t.Fatal("PSI 缺失时压力卡应显示占位符而不是 0%")
+	}
+	if !strings.Contains(noPSI.String(), "内核未提供 PSI") {
+		t.Fatal("PSI 缺失时应说明原因，而不是留空让读者以为没有压力")
 	}
 }
 

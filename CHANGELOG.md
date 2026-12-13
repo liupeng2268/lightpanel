@@ -2,6 +2,20 @@
 
 版本格式遵循 `docs/项目规范.md` 条款 C2：`v<上游基线>-alt.<N>`。每个版本段与 git tag 一一对应（F4）。
 
+## [v1.3.2-alt.9] - 2026-12-13
+
+**上游基线**：`v1.3.2` = `4135bab`
+
+### 变更
+
+- **Swap 独立卡改为「内存压力」卡**（`/system` 容器块第 4 张）。理由是实测数据：受限沙盒里 `memory.swap.max` 为 `max`（平台不限），占比无从计算，只能看绝对值；且宿主用 zram 压缩换页（优先级 100，已用 64 GB），换出成本是微秒级而非磁盘毫秒级，「有 swap 用量」不构成风险信号。真正能回答「卡不卡、会不会被杀」的是下面三项。
+  - `memory.pressure` 的 `some avg10` 作大字百分比（与相邻卡片同为「百分比大字 + 小字对照」），`full avg10` 与 `memory.events` 的 `oom_kill` 进说明行。
+  - PSI 缺失（内核 < 4.20 或未启用 `CONFIG_PSI`）时返回 `pressureUnknown`（-1），界面渲染 `—` 并注明「内核未提供 PSI」，不落成 0%——0% 会被读成「完全没压力」。
+  - 新增 `handlers/container_pressure.go`：`parsePressure`、`parseKeyValueCount`、`collectMemoryPressure`、`pressureNote`；压力读取走可信度校验后的目录，`hostLeak` 时与限额一并丢弃。
+- **Swap 数值降级并入说明行**：`Swap 12.5 MB / 不限（峰值 16.6 MB）`，新增读取 `memory.swap.peak`。首页 `/` 的容器视图本就是 4 卡栅格（`repeat(4)`），Swap 一直只在说明行，本次补上峰值。
+- **新增接口字段**：`swap_peak_bytes`、`pressure_some_percent`、`pressure_full_percent`、`oom_kill_count`、`workingset_refault_anon`。
+- **测试**：新增 `handlers/container_pressure_test.go` 共 7 组用例（含 `avg10` 取整边界 0.4/0.5、NaN、`oom` 与 `oom_kill` 前缀不误匹配、hostLeak 丢弃压力信号、空目录降级）；`container_test.go` 的 v2 布局补 PSI/events/stat 假文件并断言，模板断言覆盖「内存压力」与 PSI 缺失占位符。
+
 ## [v1.3.2-alt.8] - 2026-12-13
 
 **上游基线**：`v1.3.2` = `4135bab`

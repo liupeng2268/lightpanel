@@ -37,8 +37,16 @@ type ContainerStats struct {
 	PidsCurrent    int64   `json:"pids_current"`
 	SwapLimitBytes uint64  `json:"swap_limit_bytes"`
 	SwapUsedBytes  uint64  `json:"swap_used_bytes"`
+	SwapPeakBytes  uint64  `json:"swap_peak_bytes"`
 	DiskQuotaBytes uint64  `json:"disk_quota_bytes"`
 	DiskDataBytes  int64   `json:"disk_data_bytes"`
+	// 内存压力与换页受害程度（见 container_pressure.go）。
+	// 目标环境是受限沙盒，Swap 无上限、占比算不出来，这两项才是有效观测点。
+	// PSI 缺失时 PressureSomePercent 为 pressureUnknown，界面显示占位符。
+	PressureSomePercent int    `json:"pressure_some_percent"`
+	PressureFullPercent int    `json:"pressure_full_percent"`
+	OOMKillCount        int64  `json:"oom_kill_count"`
+	RefaultAnonCount    uint64 `json:"workingset_refault_anon"`
 	// LimitSource 标明限额来源：env（启动方注入）/ cgroup（内核探测）/ 空（未取得）。
 	// 探测不可信或读不到时一律回落注入，面板据此在界面上标注口径。
 	LimitSource string `json:"limit_source"`
@@ -211,7 +219,12 @@ func shortID(id string) string {
 // 判定不只看内存：不少平台限 CPU 不限内存（memory.max 为 "max"），
 // 只认内存会让配额、上限明明读得到、整块容器视图却不显示。
 func collectContainerStats() ContainerStats {
-	stats := ContainerStats{CPUUsedPercent: int(containerCPUPercent.Load())}
+	stats := ContainerStats{
+		CPUUsedPercent: int(containerCPUPercent.Load()),
+		// 压力占比先置为未知：hostLeak 或读不到 PSI 时保持该值，界面渲染占位符。
+		PressureSomePercent: pressureUnknown,
+		PressureFullPercent: pressureUnknown,
+	}
 	hostname, _ := os.Hostname()
 	stats.ID = shortID(hostname)
 	stats.OS = readOSName()
@@ -262,6 +275,15 @@ func collectContainerStats() ContainerStats {
 		if used, ok := readCgroupUint(filepath.Join(dir, "memory.swap.current")); ok {
 			stats.SwapUsedBytes = used
 		}
+		if peak, ok := readCgroupUint(filepath.Join(dir, "memory.swap.peak")); ok {
+			stats.SwapPeakBytes = peak
+		}
+		// 压力信号同样走可信度校验后的目录：hostLeak 时读到的是宿主数据，必须一并丢弃。
+		pressure := collectMemoryPressure(dir)
+		stats.PressureSomePercent = pressure.somePercent
+		stats.PressureFullPercent = pressure.fullPercent
+		stats.OOMKillCount = pressure.oomKills
+		stats.RefaultAnonCount = pressure.refaultAnon
 	}
 
 	stats.CPULimitCores = containerCPULimitCores()
@@ -320,8 +342,12 @@ type containerView struct {
 	PidsLimitText   string
 	SwapUsedText    string
 	SwapLimitText   string
+	SwapPeakText    string
 	DiskNoteText    string
 	DiskUsedPercent int
+	// PressurePercent 为 PSI some avg10 整数百分比，pressureUnknown(-1) 表示不可用。
+	PressurePercent  int
+	PressureNoteText string
 	// SourceNote 标注限额来源，仅在来自启动参数注入时非空——
 	// 探测值不标注，避免界面上多一行无信息量的说明。
 	SourceNote string
@@ -356,6 +382,9 @@ func buildContainerView() containerView {
 	if stats.SwapLimitBytes > 0 {
 		view.SwapLimitText = formatSize(int64(stats.SwapLimitBytes))
 	}
+	view.SwapPeakText = formatSize(int64(stats.SwapPeakBytes))
+	view.PressurePercent = stats.PressureSomePercent
+	view.PressureNoteText = pressureNote(stats)
 	view.DiskNoteText = stats.DiskNoteText
 	view.DiskUsedPercent = stats.DiskUsedPercent
 	view.SourceNote = stats.SourceNote
