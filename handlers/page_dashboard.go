@@ -40,6 +40,12 @@ func init() {
 
 func getCpuPercent() float64 { return roundPercent(math.Float64frombits(cpuPercent.Load())) }
 
+// autoStartApps 在进程启动时拉起所有标记自启的应用。
+//
+// launchApp 有两种成功形态：真正拉起新进程（返回 true，PID 为新进程），
+// 或仅认领到已在运行的外部进程（返回 false，但 checkAppStatus 已回填 PID）。
+// 两者都会改写 app 的 PID/Cmd/Status，必须写回 apps.json —— 否则磁盘配置长期停在
+// 「已停止 / pid=0」，只有 UI 因每次请求都实时重认领才显示正常，形成状态双写不一致。
 func autoStartApps() {
 	appOpMu.Lock()
 	defer appOpMu.Unlock()
@@ -47,11 +53,25 @@ func autoStartApps() {
 	if err != nil {
 		return
 	}
+	dirty := false
 	for name, app := range apps {
-		if app.AutoStart {
-			if launchApp(name, &app) {
-				log.Printf("[auto-start] 已启动: %s", name)
-			}
+		if !app.AutoStart {
+			continue
+		}
+		prevCmd := app.Cmd
+		if launchApp(name, &app) {
+			log.Printf("[auto-start] 已启动: %s", name)
+		}
+		// 回写条件：认领或拉起成功（PID>0），或自动探测出了启动命令。
+		// 启动失败且无变化时不写，避免无意义地重写配置文件。
+		if app.PID > 0 || app.Cmd != prevCmd {
+			apps[name] = app
+			dirty = true
+		}
+	}
+	if dirty {
+		if err := WriteJSON(config.ConfigApps, apps); err != nil {
+			log.Printf("[auto-start] 回写应用状态失败: %v", err)
 		}
 	}
 }
