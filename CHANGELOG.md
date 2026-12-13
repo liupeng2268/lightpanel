@@ -2,6 +2,39 @@
 
 版本格式遵循 `docs/项目规范.md` 条款 C2：`v<上游基线>-alt.<N>`。每个版本段与 git tag 一一对应（F4）。
 
+## [v1.3.2-alt.7] - 2026-12-13
+
+**上游基线**：`v1.3.2` = `4135bab`
+
+### 新增
+
+- **`handlers/container_probe.go`**：把「cgroup 在哪、读到的值可不可信」从采集逻辑中拆出，作为独立探测层。目标是让面板换到**任何不使用 Docker 的受限沙盒**（proot / 共享内核 / 平台只给配额）都不必再改代码，覆盖三类形态：
+  - **A 类**：独立 cgroup namespace，`/proc/self/cgroup` 为 `0::/`，`/sys/fs/cgroup` 即容器视角（Altare 实测属此类，挂载参数含 `nsdelegate`）；
+  - **B 类**：未开 namespace，`/proc/self/cgroup` 为 `0::/<子路径>`，按 mountinfo 挂载点 + 相对路径拼出真实目录，避免读到宿主根 cgroup；
+  - **C 类**：完全不挂 cgroup，干净降级为「非容器」，不显示 0 也不显示假数字。
+- **限额可信度校验**：若 cgroup 内存限额与 `/proc/meminfo` 的 `MemTotal` 相差在 10% 以内，判定为「读到了宿主自身 cgroup」（B 类变种），限额、用量、Swap、PIDs 一并丢弃。此前这种情况会静默显示一个错误的总量，比不显示更误导。
+- **`LIGHTPANEL_MEM_LIMIT_MB` / `LIGHTPANEL_CPU_CORES`**：内存限额与 CPU 配额的注入变量，与既有的 `LIGHTPANEL_DISK_QUOTA_MB` 对称。注入值优先于探测值——平台行为千差万别，内核探测必然有盲区，这是唯一可靠的兜底通道。注入时界面标注「限额由启动参数注入」。
+- **`LIGHTPANEL_PROC_ROOT`**：`/proc` 根目录覆盖，仅用于在 Windows 上构造假 `/proc` 做端到端测试，以及在极少数把 `/proc` 挂到非标准位置的平台上使用。
+- **磁盘三档降级**（`handlers/container_disk.go`）：注入配额 → statfs 且文件系统为独立数据卷（ext4/xfs/btrfs…）→ 只报面板数据目录占用。`overlay` / `aufs` / `tmpfs` / `ramfs` / `squashfs` / `fuse*` 一律视为宿主聚合视图，拒绝把其总量当作容器配额。
+- **接口下发派生文案**：`/api/overview` 的 `container` 新增 `limit_source`、`source_note`、`disk_value_text`、`disk_note_text`、`disk_percent`，前端 5 秒轮询直接赋值。磁盘三档降级的措辞只在 Go 侧实现一处，避免模板与 JS 各写一份后漂移。
+
+### 修复
+
+- **只限 CPU 不限内存时容器视图整体消失**：`Detected` 原本只看 `memory.max > 0`，而「限 CPU 不限内存」在受限沙盒里很常见（`memory.max` 为 `max`），此时 CPU 配额与 PIDs 上限明明读得到，界面却什么都不显示。改为「内存限额 / CPU 配额（且小于可见核数）/ 显式注入」任一成立即视为容器。
+- **`scripts/deploy.sh` 进程定位依赖 proot 特征**：`/proc/PID/exe` 匹配 `*prooted*` 是 Altare 封装特有的，换到 bwrap / fakechroot 等封装会漏杀旧进程。改为以进程自己报告的 `argv[0]` 为主要判据（`pgrep -x` 已限定进程名，再校验 argv[0] 含 lightpanel），保留原判据作为兼容。
+- **`scripts/deploy.sh` 限额透传**：内存与 CPU 注入值同磁盘配额一样走位置参数 + 旧进程环境继承 + 启动/回滚双向 export，重启后不丢。
+
+### 测试
+
+- 新增 `handlers/container_probe_test.go`（13 个用例）：`/proc/self/cgroup` 的 v2 / v1 / 混合模式解析、mountinfo 的 cgroup2 挂载解析、挂载根剥离、宿主内存比对（含 95% 边界）、B 类子路径落位、B 类变种拒绝、只限 CPU 仍判定为容器、C 类 + 注入兜底、真机 systemd 会话不误判、文件系统可信度判定。
+- `handlers/container_test.go` 两处 cgroup 布局测试补假 `/proc`（大容量 `MemTotal`），避免在 Linux 上跑测试时读到真实内存而被可信度校验干扰。
+- `handlers/container_disk_test.go` 新增 statfs 探针注入与三档降级断言（含 5 种宿主聚合文件系统）。
+- `go vet ./handlers/` 干净，`go test ./handlers/` 全通过（22s）。
+
+### 验证
+
+沙盒部署 `v1.3.2-alt.7`（sha256 `609a0053…52d6`），`/api/container` 返回 `limit_source=cgroup`、4.4 GB / 1.26 核 / 512 PIDs / 15.0 GB，与 alt.6 完全一致——**A 类平台上的显示结果零变化**，改造只影响探测失败或被判定不可信的场景。公网浏览器实测：首页「容器」标签切换正常、`/system` 容器块 5 张卡、来源标注未出现（探测可信时不显示）。
+
 ## [v1.3.2-alt.6] - 2026-12-12
 
 **上游基线**：`v1.3.2` = `4135bab`（`alt.4` / `alt.5` 为中间产物：`alt.4` 未透传配额环境，`alt.5` 已修但移动端栅格未覆盖，均被本版取代）

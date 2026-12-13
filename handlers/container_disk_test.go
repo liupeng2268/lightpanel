@@ -25,16 +25,56 @@ func TestDiskQuotaBytesFromEnv(t *testing.T) {
 	}
 }
 
+// stubDiskUsageProbe 替换 statfs 探针，避免测试依赖真实文件系统类型
+// （Windows 上是 NTFS、CI 上可能是 tmpfs，都会让断言不稳定）。
+func stubDiskUsageProbe(fstype string, total, used uint64, ok bool) func() {
+	previous := diskUsageProbe
+	diskUsageProbe = func(string) (uint64, uint64, string, bool) { return total, used, fstype, ok }
+	return func() { diskUsageProbe = previous }
+}
+
 func TestDiskViewWithoutQuota(t *testing.T) {
+	defer stubDiskUsageProbe("", 0, 0, false)()
+
 	value, note, percent := diskView(0, 345*1024*1024)
 	if value != "未提供" {
-		t.Fatalf("无配额时值应为「未提供」，得到 %q", value)
+		t.Fatalf("无配额且 statfs 不可信时值应为「未提供」，得到 %q", value)
 	}
 	if percent != 0 {
 		t.Fatalf("无配额时不应有百分比，得到 %d", percent)
 	}
 	if !strings.Contains(note, diskQuotaEnv) {
 		t.Fatalf("无配额时应提示注入变量，得到 %q", note)
+	}
+}
+
+// 未注入配额但文件系统是独立数据卷时，statfs 可信，应降级为整盘口径而不是「未提供」。
+func TestDiskViewFallsBackToStatfsOnDedicatedVolume(t *testing.T) {
+	total, used := uint64(50<<30), uint64(12<<30)
+	defer stubDiskUsageProbe("ext4", total, used, true)()
+
+	value, note, percent := diskView(0, 0)
+	if value != "50.0 GB" {
+		t.Fatalf("整盘总量文案 = %q，期望 50.0 GB", value)
+	}
+	if percent != 24 {
+		t.Fatalf("整盘使用率 = %d，期望 24", percent)
+	}
+	if !strings.Contains(note, "整盘口径") || !strings.Contains(note, "已用 12.0 GB") {
+		t.Fatalf("应标注整盘口径与已用量，得到 %q", note)
+	}
+}
+
+// 沙盒里 statfs 报的是宿主 overlay（Altare 实测 3.5 TB），绝不能当容器配额展示。
+func TestDiskViewIgnoresHostOverlayStatfs(t *testing.T) {
+	for _, fstype := range []string{"overlay", "overlayfs", "aufs", "tmpfs", "fuse.s3fs"} {
+		t.Run(fstype, func(t *testing.T) {
+			defer stubDiskUsageProbe(fstype, 3500<<30, 1100<<30, true)()
+			value, _, _ := diskView(0, 100<<20)
+			if value != "未提供" {
+				t.Fatalf("%s 上的 statfs 属宿主聚合视图，值应为「未提供」，得到 %q", fstype, value)
+			}
+		})
 	}
 }
 

@@ -177,7 +177,10 @@ func TestCollectContainerStatsFromCgroupV2(t *testing.T) {
 	writeCgroupFile(t, root, "pids.current", "92\n")
 	writeCgroupFile(t, root, "memory.swap.max", "max\n")
 	writeCgroupFile(t, root, "memory.swap.current", "14450688\n")
-	t.Setenv("LIGHTPANEL_CGROUP_ROOT", root)
+	t.Setenv(cgroupRootEnv, root)
+	// 隔断真实 /proc：在 Linux 上跑测试时会读到真实 meminfo，
+	// 若宿主内存恰好接近 4.4 GiB，会被可信度校验判成「读到宿主 cgroup」。
+	t.Setenv(procRootEnv, fakeProc(t, "0::/\n", map[string]string{"meminfo": "MemTotal:       1073741824 kB\n"}))
 
 	stats := collectContainerStats()
 	if !stats.Detected {
@@ -210,7 +213,8 @@ func TestCollectContainerStatsFromCgroupV1(t *testing.T) {
 	writeCgroupFile(t, root, "cpu/cpu.cfs_period_us", "100000\n")
 	writeCgroupFile(t, root, "pids/pids.max", "256\n")
 	writeCgroupFile(t, root, "pids/pids.current", "10\n")
-	t.Setenv("LIGHTPANEL_CGROUP_ROOT", root)
+	t.Setenv(cgroupRootEnv, root)
+	t.Setenv(procRootEnv, fakeProc(t, "0::/\n", map[string]string{"meminfo": "MemTotal:       1073741824 kB\n"}))
 
 	stats := collectContainerStats()
 	if !stats.Detected || stats.MemLimitBytes != 2147483648 || stats.MemUsedPercent != 25 {

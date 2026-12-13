@@ -62,12 +62,14 @@ for i in 1 2 3; do
 done
 
 echo "=== 远端执行 ==="
-timeout 180 "${SSH[@]}" "root@$HOST" bash -s -- "$SHA_ACTUAL" "$REMOTE_DIR" "$VERSION" "${LIGHTPANEL_DISK_QUOTA_MB:-}" <<'REMOTE'
+timeout 180 "${SSH[@]}" "root@$HOST" bash -s -- "$SHA_ACTUAL" "$REMOTE_DIR" "$VERSION" "${LIGHTPANEL_DISK_QUOTA_MB:-}" "${LIGHTPANEL_MEM_LIMIT_MB:-}" "${LIGHTPANEL_CPU_CORES:-}" <<'REMOTE'
 set -euo pipefail
 SHA_WANT="$1"
 DIR="$2"
 VERSION_WANT="$3"
 QUOTA_WANT="${4:-}"
+MEM_WANT="${5:-}"
+CPU_WANT="${6:-}"
 ART=/root/lightpanel-artifact.tar.gz
 TS="$(date +%Y%m%d-%H%M%S)"
 PKG="$(basename "$ART" .tar.gz)"
@@ -95,6 +97,8 @@ rollback() {
     if [ -n "${PANEL_HOST:-}" ]; then export LIGHTPANEL_HOST="$PANEL_HOST"; fi
     if [ -n "${PANEL_DATA:-}" ]; then export LIGHTPANEL_DATA_DIR="$PANEL_DATA"; fi
     if [ -n "${PANEL_QUOTA:-}" ]; then export LIGHTPANEL_DISK_QUOTA_MB="$PANEL_QUOTA"; fi
+    if [ -n "${PANEL_MEM:-}" ]; then export LIGHTPANEL_MEM_LIMIT_MB="$PANEL_MEM"; fi
+    if [ -n "${PANEL_CPU:-}" ]; then export LIGHTPANEL_CPU_CORES="$PANEL_CPU"; fi
     cd "$DIR" && setsid nohup ./lightpanel >>/root/lp_run.log 2>&1 </dev/null &
   )
   echo "!! 已回滚"
@@ -117,11 +121,15 @@ chmod 0755 "$NEW"
 find_panel_pids() {
   local pids=""
   for p in $(pgrep -x lightpanel 2>/dev/null || true); do
-    local exe cwd
+    local exe cwd head
     exe="$(readlink "/proc/$p/exe" 2>/dev/null || true)"
     cwd="$(readlink "/proc/$p/cwd" 2>/dev/null || true)"
-    case "$exe" in
-      *prooted*|*/lightpanel) pids="$pids $p" ;;
+    # argv[0] 判据：在 proot / bwrap / fakechroot 这类沙盒封装下，/proc/PID/exe
+    # 指向的是封装器本身、且各平台路径名不同。进程自己报告的 argv[0] 才是
+    # 跨平台稳定的信号；pgrep -x 已限定进程名，这里再加一层确认。
+    head="$(tr '\0' '\n' < "/proc/$p/cmdline" 2>/dev/null | head -1)"
+    case "$head$exe" in
+      *lightpanel*) pids="$pids $p" ;;
       *) [ -z "$exe" ] && pids="$pids $p" ;;
     esac
   done
@@ -136,17 +144,23 @@ PANEL_PORT=""
 PANEL_HOST=""
 PANEL_DATA=""
 PANEL_QUOTA=""
+PANEL_MEM=""
+PANEL_CPU=""
 if [ -n "$OLDPIDS" ]; then
   for p in $OLDPIDS; do
     PANEL_PORT="$(tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | sed -n 's/^LIGHTPANEL_PORT=//p' | head -1)"
     PANEL_HOST="$(tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | sed -n 's/^LIGHTPANEL_HOST=//p' | head -1)"
     PANEL_DATA="$(tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | sed -n 's/^LIGHTPANEL_DATA_DIR=//p' | head -1)"
     PANEL_QUOTA="$(tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | sed -n 's/^LIGHTPANEL_DISK_QUOTA_MB=//p' | head -1)"
+    PANEL_MEM="$(tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | sed -n 's/^LIGHTPANEL_MEM_LIMIT_MB=//p' | head -1)"
+    PANEL_CPU="$(tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | sed -n 's/^LIGHTPANEL_CPU_CORES=//p' | head -1)"
     [ -n "$PANEL_PORT" ] && break
   done
 fi
-# 平台磁盘配额（MiB）：旧进程没带时用部署方传入的值，避免重启后丢失
+# 平台限额（MiB / 核）：旧进程没带时用部署方传入的值，避免重启后丢失
 PANEL_QUOTA="${PANEL_QUOTA:-$QUOTA_WANT}"
+PANEL_MEM="${PANEL_MEM:-$MEM_WANT}"
+PANEL_CPU="${PANEL_CPU:-$CPU_WANT}"
 # 兜底：watchdog.sh 是沙盒侧启动行的真实来源，静态解析一次
 if [ -z "$PANEL_PORT" ] && [ -f /root/watchdog.sh ]; then
   PANEL_PORT="$(sed -n 's/.*LIGHTPANEL_PORT=\([0-9][0-9]*\).*/\1/p' /root/watchdog.sh | head -1)"
@@ -154,12 +168,16 @@ fi
 PANEL_PORT="${PANEL_PORT:-${LIGHTPANEL_PORT:-31956}}"
 echo "面板端口：$PANEL_PORT"
 [ -n "$PANEL_QUOTA" ] && echo "磁盘配额：${PANEL_QUOTA} MiB"
+[ -n "$PANEL_MEM" ] && echo "内存限额：${PANEL_MEM} MiB"
+[ -n "$PANEL_CPU" ] && echo "CPU 配额：${PANEL_CPU} 核"
 
 start_panel() {
   (
     if [ -n "$PANEL_HOST" ]; then export LIGHTPANEL_HOST="$PANEL_HOST"; fi
     if [ -n "$PANEL_DATA" ]; then export LIGHTPANEL_DATA_DIR="$PANEL_DATA"; fi
     if [ -n "$PANEL_QUOTA" ]; then export LIGHTPANEL_DISK_QUOTA_MB="$PANEL_QUOTA"; fi
+    if [ -n "$PANEL_MEM" ]; then export LIGHTPANEL_MEM_LIMIT_MB="$PANEL_MEM"; fi
+    if [ -n "$PANEL_CPU" ]; then export LIGHTPANEL_CPU_CORES="$PANEL_CPU"; fi
     export LIGHTPANEL_PORT="$PANEL_PORT"
     cd "$DIR" && setsid nohup ./lightpanel >>/root/lp_run.log 2>&1 </dev/null &
   )

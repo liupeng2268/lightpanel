@@ -20,7 +20,7 @@
 <div class="metric"><div class="metric-label">PIDs <span>03</span></div><div class="metric-value"><span data-ctr-metric="pids_current">{{.Ctr.PidsUsed}}</span><small>个</small></div><div class="metric-note" data-ctr-text="pids_limit">上限 {{.Ctr.PidsLimitText}}</div></div>
 <div class="metric"><div class="metric-label">磁盘配额 <span>04</span></div><div class="metric-value"><span data-ctr-text="disk_value">{{.Ctr.DiskValueText}}</span></div><div class="meter"><span data-ctr-disk-meter style="width:{{.Ctr.DiskPercent}}%"></span></div><div class="metric-note" data-ctr-text="disk_note">{{.Ctr.DiskNoteText}}</div></div>
 </section>
-<div class="metric-note" data-scope-panel="container" style="display:none;margin:-4px 0 12px" data-ctr-text="meta">容器 {{.Ctr.ID}}{{if .Ctr.OS}} · {{.Ctr.OS}}{{end}} · 峰值 {{.Ctr.MemPeakText}} · Swap {{.Ctr.SwapUsedText}} / {{.Ctr.SwapLimitText}} ·〈主机〉视图的 CPU/内存/磁盘为宿主机数据</div>
+<div class="metric-note" data-scope-panel="container" style="display:none;margin:-4px 0 12px" data-ctr-text="meta">容器 {{.Ctr.ID}}{{if .Ctr.OS}} · {{.Ctr.OS}}{{end}} · 峰值 {{.Ctr.MemPeakText}} · Swap {{.Ctr.SwapUsedText}} / {{.Ctr.SwapLimitText}}{{if .Ctr.SourceNote}} · {{.Ctr.SourceNote}}{{end}} ·〈主机〉视图的 CPU/内存/磁盘为宿主机数据</div>
 {{end}}
 <div class="overview-footer"><span>主机已运行 {{.Uptime}} · <span id="refreshStatus">每 5 秒自动更新</span></span><a href="/system">查看系统监控 ↗</a></div>
 <section aria-label="应用列表"><div class="section-heading"><h2>我的应用 <span class="count-label">{{len .Apps}} 个应用</span></h2><button id="refreshBtn" class="btn btn-ghost btn-sm">刷新状态</button></div>

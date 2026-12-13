@@ -4,23 +4,15 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
 )
 
-// cgroup 根目录：v2 为统一层级，v1 各控制器分散在子目录，读取时按 v2 → v1 回退。
-const cgroupRoot = "/sys/fs/cgroup"
-
-// cgroupRootDir 允许用 LIGHTPANEL_CGROUP_ROOT 覆盖根目录。
-// 仅为可测试性存在：Windows 开发机没有 cgroup，测试可指向临时目录构造真实文件布局。
-func cgroupRootDir() string {
-	if custom := os.Getenv("LIGHTPANEL_CGROUP_ROOT"); custom != "" {
-		return strings.TrimRight(custom, "/")
-	}
-	return cgroupRoot
-}
+// cgroup 根目录的定位、可信度校验与注入读取见 container_probe.go。
+// 这里只负责把读到的数据算成面板要展示的口径。
 
 // cgroupUnlimited 是 cgroup v1 表示「不限制」的魔数（接近 int64 上限）。
 // 超过该阈值一律视为不限，避免把 8 EiB 当成真实配额显示。
@@ -47,6 +39,15 @@ type ContainerStats struct {
 	SwapUsedBytes  uint64  `json:"swap_used_bytes"`
 	DiskQuotaBytes uint64  `json:"disk_quota_bytes"`
 	DiskDataBytes  int64   `json:"disk_data_bytes"`
+	// LimitSource 标明限额来源：env（启动方注入）/ cgroup（内核探测）/ 空（未取得）。
+	// 探测不可信或读不到时一律回落注入，面板据此在界面上标注口径。
+	LimitSource string `json:"limit_source"`
+	// 以下四项是派生好的展示文案，供前端 5 秒轮询直接赋值。
+	// 放在接口里是为了让「磁盘三档降级」的文案只有 Go 一处实现，避免 JS 与模板各写一份后漂移。
+	SourceNote    string `json:"source_note"`
+	DiskValueText string `json:"disk_value_text"`
+	DiskNoteText  string `json:"disk_note_text"`
+	DiskPercent   int    `json:"disk_percent"`
 }
 
 var containerCPUPercent atomic.Int32
@@ -156,13 +157,14 @@ func parseCPUStatUsec(text string, nanosecond bool) (uint64, bool) {
 }
 
 func containerCPULimitCores() float64 {
-	if raw, err := os.ReadFile(cgroupRootDir() + "/cpu.max"); err == nil {
+	dir := pickCgroupDir()
+	if raw, err := os.ReadFile(filepath.Join(dir, "cpu.max")); err == nil {
 		if cores, ok := parseCPUMax(string(raw)); ok {
 			return cores
 		}
 	}
-	quota, okQuota := readCgroupUint(cgroupRootDir() + "/cpu/cpu.cfs_quota_us")
-	period, okPeriod := readCgroupUint(cgroupRootDir() + "/cpu/cpu.cfs_period_us")
+	quota, okQuota := readCgroupUint(cgroupV1File([]string{"cpu,cpuacct", "cpu"}, "cpu.cfs_quota_us"))
+	period, okPeriod := readCgroupUint(cgroupV1File([]string{"cpu,cpuacct", "cpu"}, "cpu.cfs_period_us"))
 	if okQuota && okPeriod && period > 0 {
 		return float64(quota) / float64(period)
 	}
@@ -170,8 +172,8 @@ func containerCPULimitCores() float64 {
 }
 
 func containerCPUUsec() (uint64, bool) {
-	root := cgroupRootDir()
-	path := firstExisting(root+"/cpu.stat", root+"/cpuacct/cpuacct.usage")
+	dir := pickCgroupDir()
+	path := firstExisting(filepath.Join(dir, "cpu.stat"), cgroupV1File([]string{"cpu,cpuacct", "cpuacct"}, "cpuacct.usage"))
 	if path == "" {
 		return 0, false
 	}
@@ -202,23 +204,83 @@ func shortID(id string) string {
 	return id
 }
 
-// collectContainerStats 读取 cgroup 限额与用量。非容器环境（无 cgroup 限额）
-// 返回 Detected=false，调用方应回退到宿主机指标，而不是显示 0。
+// collectContainerStats 读取 cgroup 限额与用量，并叠加注入兜底。
+//
+// 非容器环境返回 Detected=false，调用方应回退到宿主机指标，而不是显示 0。
+// 判定不只看内存：不少平台限 CPU 不限内存（memory.max 为 "max"），
+// 只认内存会让配额、上限明明读得到、整块容器视图却不显示。
 func collectContainerStats() ContainerStats {
 	stats := ContainerStats{CPUUsedPercent: int(containerCPUPercent.Load())}
 	hostname, _ := os.Hostname()
 	stats.ID = shortID(hostname)
 	stats.OS = readOSName()
 
-	if limit, ok := readCgroupUint(firstExisting(cgroupRootDir()+"/memory.max", cgroupRootDir()+"/memory/memory.limit_in_bytes")); ok && limit > 0 && limit < cgroupUnlimited {
-		stats.MemLimitBytes = limit
+	dir := pickCgroupDir()
+	hostMem := hostMemTotalBytes()
+
+	memLimit, memLimitOK := readCgroupUint(firstExisting(
+		filepath.Join(dir, "memory.max"),
+		cgroupV1File([]string{"memory"}, "memory.limit_in_bytes"),
+	))
+	// hostLeak：读到了宿主自身 cgroup（限额≈宿主内存总量）。此时限额、用量、
+	// swap、pids 全是宿主口径，一律丢弃，交给注入通道兜底，绝不显示假数字。
+	hostLeak := memLimitOK && memLimit > 0 && memLimit < cgroupUnlimited && limitMatchesHostMemory(memLimit, hostMem)
+
+	if memLimitOK && memLimit > 0 && memLimit < cgroupUnlimited && !hostLeak {
+		stats.MemLimitBytes = memLimit
+		stats.LimitSource = "cgroup"
 	}
-	if used, ok := readCgroupUint(firstExisting(cgroupRootDir()+"/memory.current", cgroupRootDir()+"/memory/memory.usage_in_bytes")); ok {
-		stats.MemUsedBytes = used
+	if !hostLeak {
+		if used, ok := readCgroupUint(firstExisting(
+			filepath.Join(dir, "memory.current"),
+			cgroupV1File([]string{"memory"}, "memory.usage_in_bytes"),
+		)); ok {
+			stats.MemUsedBytes = used
+		}
+		if peak, ok := readCgroupUint(firstExisting(
+			filepath.Join(dir, "memory.peak"),
+			cgroupV1File([]string{"memory"}, "memory.max_usage_in_bytes"),
+		)); ok {
+			stats.MemPeakBytes = peak
+		}
+		if limit, ok := readCgroupUint(firstExisting(
+			filepath.Join(dir, "pids.max"),
+			cgroupV1File([]string{"pids"}, "pids.max"),
+		)); ok && limit < cgroupUnlimited {
+			stats.PidsLimit = int64(limit)
+		}
+		if current, ok := readCgroupUint(firstExisting(
+			filepath.Join(dir, "pids.current"),
+			cgroupV1File([]string{"pids"}, "pids.current"),
+		)); ok {
+			stats.PidsCurrent = int64(current)
+		}
+		if limit, ok := readCgroupUint(filepath.Join(dir, "memory.swap.max")); ok && limit < cgroupUnlimited {
+			stats.SwapLimitBytes = limit
+		}
+		if used, ok := readCgroupUint(filepath.Join(dir, "memory.swap.current")); ok {
+			stats.SwapUsedBytes = used
+		}
 	}
-	if peak, ok := readCgroupUint(firstExisting(cgroupRootDir()+"/memory.peak", cgroupRootDir()+"/memory/memory.max_usage_in_bytes")); ok {
-		stats.MemPeakBytes = peak
+
+	stats.CPULimitCores = containerCPULimitCores()
+
+	// 注入优先。这是对「无法用 Docker 的受限沙盒」唯一可靠的兜底：
+	// 每个平台 cgroup 形态都不同，内核探测必然有盲区（见 container_probe.go 文件头）。
+	if injected := readEnvUint64(memLimitEnv); injected > 0 {
+		stats.MemLimitBytes = injected
+		stats.LimitSource = "env"
+		if hostLeak {
+			stats.MemUsedBytes, stats.MemPeakBytes = 0, 0
+		}
 	}
+	if injected := readEnvFloat(cpuCoresEnv); injected > 0 {
+		stats.CPULimitCores = injected
+		if stats.LimitSource == "" {
+			stats.LimitSource = "env"
+		}
+	}
+
 	if stats.MemLimitBytes > 0 {
 		percent := int(float64(stats.MemUsedBytes) / float64(stats.MemLimitBytes) * 100)
 		if percent > 100 {
@@ -227,25 +289,17 @@ func collectContainerStats() ContainerStats {
 		stats.MemUsedPercent = percent
 	}
 
-	stats.CPULimitCores = containerCPULimitCores()
+	stats.Detected = stats.MemLimitBytes > 0 ||
+		(stats.CPULimitCores > 0 && stats.CPULimitCores < float64(visibleCPUCount())*0.9) ||
+		stats.LimitSource == "env"
 
-	if limit, ok := readCgroupUint(firstExisting(cgroupRootDir()+"/pids.max", cgroupRootDir()+"/pids/pids.max")); ok {
-		stats.PidsLimit = int64(limit)
-	}
-	if current, ok := readCgroupUint(firstExisting(cgroupRootDir()+"/pids.current", cgroupRootDir()+"/pids/pids.current")); ok {
-		stats.PidsCurrent = int64(current)
-	}
-	if limit, ok := readCgroupUint(cgroupRootDir() + "/memory.swap.max"); ok && limit < cgroupUnlimited {
-		stats.SwapLimitBytes = limit
-	}
-	if used, ok := readCgroupUint(cgroupRootDir() + "/memory.swap.current"); ok {
-		stats.SwapUsedBytes = used
-	}
-
-	stats.Detected = stats.MemLimitBytes > 0
 	// 磁盘不受 cgroup 管，配额靠启动方注入，用量只统计面板数据目录（口径见 container_disk.go）。
 	stats.DiskQuotaBytes = diskQuotaBytes()
 	stats.DiskDataBytes = dataDirUsageBytes()
+	stats.DiskValueText, stats.DiskNoteText, stats.DiskPercent = diskView(stats.DiskQuotaBytes, stats.DiskDataBytes)
+	if stats.LimitSource == "env" {
+		stats.SourceNote = "限额由启动参数注入"
+	}
 	return stats
 }
 
@@ -268,6 +322,9 @@ type containerView struct {
 	DiskValueText string
 	DiskNoteText  string
 	DiskPercent   int
+	// SourceNote 标注限额来源，仅在来自启动参数注入时非空——
+	// 探测值不标注，避免界面上多一行无信息量的说明。
+	SourceNote string
 }
 
 func buildContainerView() containerView {
@@ -299,7 +356,10 @@ func buildContainerView() containerView {
 	if stats.SwapLimitBytes > 0 {
 		view.SwapLimitText = formatSize(int64(stats.SwapLimitBytes))
 	}
-	view.DiskValueText, view.DiskNoteText, view.DiskPercent = diskView(stats.DiskQuotaBytes, stats.DiskDataBytes)
+	view.DiskValueText = stats.DiskValueText
+	view.DiskNoteText = stats.DiskNoteText
+	view.DiskPercent = stats.DiskPercent
+	view.SourceNote = stats.SourceNote
 	return view
 }
 

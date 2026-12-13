@@ -53,12 +53,10 @@
   put('pids_limit','上限 '+(ctr.pids_limit>0?ctr.pids_limit:'不限'));
   put('swap_used',bytesText(ctr.swap_used_bytes));
   put('swap_pair','上限 '+(ctr.swap_limit_bytes>0?bytesText(ctr.swap_limit_bytes):'不限'));
-  const quota=ctr.disk_quota_bytes||0, dataUsed=ctr.disk_data_bytes||0;
-  const diskPercent=quota>0?Math.min(100,Math.round(dataUsed/quota*100)):0;
-  put('disk_value',quota>0?bytesText(quota):'未提供');
-  put('disk_note','面板数据 '+bytesText(dataUsed)+(quota>0?' · 总量由平台宿主侧统计':' · 未注入平台磁盘配额'));
-  document.querySelectorAll('[data-ctr-disk-meter]').forEach(el=>{el.style.width=diskPercent+'%';});
-  put('meta','容器 '+ctr.id+(ctr.os?' · '+ctr.os:'')+' · 峰值 '+bytesText(ctr.mem_peak_bytes)+' · Swap '+bytesText(ctr.swap_used_bytes)+' / '+(ctr.swap_limit_bytes>0?bytesText(ctr.swap_limit_bytes):'不限')+' ·〈主机〉视图的 CPU/内存/磁盘为宿主机数据');
+  put('disk_value',ctr.disk_value_text||'未提供');
+  put('disk_note',ctr.disk_note_text||('面板数据 '+bytesText(ctr.disk_data_bytes||0)));
+  document.querySelectorAll('[data-ctr-disk-meter]').forEach(el=>{el.style.width=Math.max(0,Math.min(100,ctr.disk_percent||0))+'%';});
+  put('meta','容器 '+ctr.id+(ctr.os?' · '+ctr.os:'')+' · 峰值 '+bytesText(ctr.mem_peak_bytes)+' · Swap '+bytesText(ctr.swap_used_bytes)+' / '+(ctr.swap_limit_bytes>0?bytesText(ctr.swap_limit_bytes):'不限')+(ctr.source_note?' · '+ctr.source_note:'')+' ·〈主机〉视图的 CPU/内存/磁盘为宿主机数据');
  }
  async function refresh(){
   if(refreshing)return;refreshing=true;

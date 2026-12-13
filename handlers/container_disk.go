@@ -10,14 +10,21 @@ import (
 	"sync"
 	"time"
 
+	"github.com/shirou/gopsutil/v3/disk"
+
 	"lightpanel/config"
 )
 
 // 容器磁盘：cgroup v2 没有「磁盘空间」控制器（io.max 限的是带宽，不是容量），
-// statfs("/") 在沙盒里报的是宿主 overlay 容量（实测 3.5 TB / 已用 1.1 TB），
+// statfs("/") 在沙盒里常报的是宿主 overlay 容量（Altare 实测 3.5 TB / 已用 1.1 TB），
 // 平台分配的 15 GB 配额由宿主侧统计，容器内核层面读不到。
-// 因此配额只能由启动方通过环境变量注入；用量退而统计面板数据目录的真实占用，
-// 并如实标注「不含宿主侧其它文件」。见规范 F3「文档与实现一致」。
+//
+// 因此磁盘数据分三档，按可靠性递减：
+//  1. 启动方注入配额（LIGHTPANEL_DISK_QUOTA_MB）—— 最可靠，配合面板数据目录用量展示；
+//  2. statfs 且文件系统是独立数据卷（ext4/xfs/btrfs…）—— 可信，按整盘口径展示；
+//  3. 其余（overlay / tmpfs / fuse，或未注入）—— 只报面板数据目录占用，明确标注口径。
+//
+// 绝不把宿主 overlay 的总量当作容器配额，那比不显示更误导。见规范 F3「文档与实现一致」。
 
 // diskQuotaEnv 是平台磁盘配额的注入变量，单位 MiB。
 const diskQuotaEnv = "LIGHTPANEL_DISK_QUOTA_MB"
@@ -32,6 +39,29 @@ func diskQuotaBytes() uint64 {
 		return 0
 	}
 	return mebibytes * 1024 * 1024
+}
+
+// diskUsageProbe 包一层 gopsutil，便于测试替换成固定数值。
+// 真实实现跨平台可用（Windows / Linux / macOS 都能编译）。
+var diskUsageProbe = func(path string) (total, used uint64, fstype string, ok bool) {
+	stat, err := disk.Usage(path)
+	if err != nil || stat == nil || stat.Total == 0 {
+		return 0, 0, "", false
+	}
+	return stat.Total, stat.Used, stat.Fstype, true
+}
+
+// diskFSTrusted 判断该文件系统上的 statfs 数字是否代表「本容器可用空间」。
+//
+// overlay / aufs / tmpfs / ramfs 这类是宿主机聚合视图或内存盘，报出的总量与本容器
+// 配额无关；fuse 系（含各类对象存储挂载）通常是远端服务，配额另算。
+// 文件系统类型为空说明取不到，按不可信处理——宁可少显示，也不显示假数字。
+func diskFSTrusted(fstype string) bool {
+	switch strings.ToLower(strings.TrimSpace(fstype)) {
+	case "", "overlay", "overlayfs", "aufs", "tmpfs", "ramfs", "rootfs", "squashfs":
+		return false
+	}
+	return !strings.HasPrefix(strings.ToLower(strings.TrimSpace(fstype)), "fuse")
 }
 
 // 数据目录规模在数百 MB 量级，遍历一次约十几毫秒；但面板每 5 秒轮询一次，
@@ -87,6 +117,18 @@ func diskView(quotaBytes uint64, dataBytes int64) (valueText, noteText string, p
 		noteText = fmt.Sprintf("面板数据 %s · 总量由平台宿主侧统计", formatSize(dataBytes))
 		return valueText, noteText, percent
 	}
+
+	// 未注入配额：只有独立数据卷的 statfs 才可信，否则退回「只报自身占用」。
+	if total, used, fstype, ok := diskUsageProbe(config.DataDir); ok && diskFSTrusted(fstype) {
+		percent = int(float64(used) / float64(total) * 100)
+		if percent > 100 {
+			percent = 100
+		}
+		return formatSize(int64(total)),
+			fmt.Sprintf("整盘口径 · 已用 %s · 未注入 %s", formatSize(int64(used)), diskQuotaEnv),
+			percent
+	}
+
 	valueText = "未提供"
 	noteText = fmt.Sprintf("面板数据 %s · 未注入 %s", formatSize(dataBytes), diskQuotaEnv)
 	return valueText, noteText, 0
