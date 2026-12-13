@@ -2,6 +2,25 @@
 
 版本格式遵循 `docs/项目规范.md` 条款 C2：`v<上游基线>-alt.<N>`。每个版本段与 git tag 一一对应（F4）。
 
+## [v1.3.2-alt.14] - 2026-12-13
+
+**上游基线**：`v1.3.2` = `4135bab`
+
+### 变更
+
+- **系统监控页改为局部刷新**：`system.html` 原先用 `setInterval(function(){if(!document.hidden)location.reload()},5000)` 每 5 秒整页重载。后果是滚动位置被重置（进程列表 30+ 行时翻到一半被弹回顶部）、选中文本被清空、浏览器查找结果丢失，且每次都要重发整页 HTML 并重跑模板渲染。
+  - 新增 `GET /api/system`：返回主机 4 指标 + 容器 `ContainerStats` + 进程列表 JSON。抽出 `collectSystemSnapshot()` 供模板首屏与接口共用，同一请求只采集一次（磁盘统计与全进程遍历不重复跑）。
+  - 新增 `handlers/web/static/system.js`：5 秒轮询，**按 PID 增量更新表格**——复用首屏已渲染的行，新增的补建、退出的移除，仅当 PID 顺序变化时才把节点收进 `DocumentFragment` 重排；保存并恢复 `.proc-wrap` 的 `scrollTop`；接口失败只改状态文案，不清空表格。
+  - `refreshContainer` / `fixed` / `formatBytes` / `injectCSRF` 提到 `shell.js`（`LP.*`），首页与系统监控页共用一套赋值逻辑。此前这些只存在于 `apps.js`，而系统监控页不加载它——复制一份的话，`mem_split_note`、`disk_note_text` 这类字段名迟早在两处漂移。
+  - `models.ProcInfo` 补 JSON 标签（`pid`/`name`/`cpu`/`mem_percent`/`rss_bytes`/`mem_text`/`owner`）。此前它只供模板用，无 JSON 消费方；不加标签会下发 `"RssBytes"` 这类 Go 风格键名，前端静默取到 `undefined`。
+
+### 说明
+
+- **CSRF 必须重新注入**：进程表的「关闭」是 POST 表单，token 由 `shell.js` 在 `DOMContentLoaded` 时统一注入一次。局部刷新新建的行若不再注入，点「关闭」会被 CSRF 校验拒绝，且不报明显错误——只是没反应。故新增 `LP.injectCSRF(root)`，重建后对新行再跑一次。
+- **首屏不立即轮询**：页面刚渲染完再取一次拿到的几乎是同一份数据；且 CPU 列是差分采样，间隔太短算不出有效值。首次刷新延迟到 5 秒后。
+- **进程遍历是这一页的主要成本**：实测沙盒（34 进程）`/api/system` 为 135–208 ms / 5.5 KB，`/api/overview`（不含进程表）只要 13–20 ms；Windows 开发机 387 进程时升到约 4 秒（gopsutil 在 Windows 上每进程要开关句柄，Linux 走 `/proc` 读文件）。这个成本在改造前就存在——原来表现为「页面加载慢」，而非新增开销。沙盒 145 ms 对 5 秒轮询余量充足。
+- **请求体积同步下降**：同一页整页 HTML 为 22.9 KB，接口 JSON 5.5 KB。
+
 ## [v1.3.2-alt.13] - 2026-12-13
 
 **上游基线**：`v1.3.2` = `4135bab`

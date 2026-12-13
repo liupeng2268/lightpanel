@@ -45,6 +45,7 @@ func SetupRoutes() {
 	mux.Handle("/static/", staticHandler())
 	mux.HandleFunc("/api/overview", auth(apiOverview))
 	mux.HandleFunc("/api/container", auth(apiContainer))
+	mux.HandleFunc("/api/system", auth(apiSystem))
 	mux.HandleFunc("/system", auth(systemPage))
 	mux.HandleFunc("/store", auth(storePage))
 	mux.HandleFunc("/source", auth(sourcePage))

@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"encoding/json"
 	"fmt"
 	"html/template"
 	"log"
@@ -253,7 +254,18 @@ func procOwner(pid, self int32, parent map[int32]int32) string {
 	return "系统"
 }
 
-func systemPage(w http.ResponseWriter, r *http.Request) {
+// systemSnapshot 是一次采集的系统快照。模板首屏与 JSON 轮询共用同一次采集：
+// 两个入口各自采集会让磁盘统计与全进程遍历（含每进程 CPUPercent/MemoryInfo）跑两遍。
+type systemSnapshot struct {
+	Cpu     float64
+	Mem     float64
+	Disk    float64
+	ProcNum int
+	Procs   []models.ProcInfo
+	Ctr     ContainerStats
+}
+
+func collectSystemSnapshot() systemSnapshot {
 	// 内存列的口径：常驻内存绝对值 + 占容器限额的比例。
 	// 必须用 cgroup 限额当分母，用宿主机 MemTotal 算出来的是 0.0x%，没有判读价值。
 	ctrStats := collectContainerStats()
@@ -305,7 +317,6 @@ func systemPage(w http.ResponseWriter, r *http.Request) {
 		return list[i].RssBytes > list[j].RssBytes
 	})
 
-	cpuVal := getCpuPercent()
 	memInfo, _ := mem.VirtualMemory()
 	diskInfo, _ := disk.Usage(config.DataDir)
 	memVal := 0.0
@@ -316,15 +327,48 @@ func systemPage(w http.ResponseWriter, r *http.Request) {
 	if diskInfo != nil {
 		diskVal = roundPercent(diskInfo.UsedPercent)
 	}
+	return systemSnapshot{
+		Cpu:     getCpuPercent(),
+		Mem:     memVal,
+		Disk:    diskVal,
+		ProcNum: len(list),
+		Procs:   list,
+		Ctr:     ctrStats,
+	}
+}
 
+func systemPage(w http.ResponseWriter, r *http.Request) {
+	snap := collectSystemSnapshot()
 	_ = htmlRender.ExecuteTemplate(w, "system", map[string]any{
-		"Cpu":     cpuVal,
-		"Mem":     memVal,
-		"Disk":    diskVal,
-		"ProcNum": len(list),
-		"Procs":   list,
-		"Ctr":     containerViewFromStats(ctrStats),
+		"Cpu":     snap.Cpu,
+		"Mem":     snap.Mem,
+		"Disk":    snap.Disk,
+		"ProcNum": snap.ProcNum,
+		"Procs":   snap.Procs,
+		"Ctr":     containerViewFromStats(snap.Ctr),
 		"Sidebar": template.HTML(sidebarHTML("/system")),
 		"Topbar":  template.HTML(topbarHTML("系统监控")),
+	})
+}
+
+// apiSystem 供系统监控页做 5 秒局部刷新：只回 JSON，不重发整页 HTML。
+// 之前该页用 location.reload() 整页重载，代价是滚动位置丢失、无法选中文本、
+// 且每次都要重跑一遍模板渲染与全进程遍历。
+func apiSystem(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	snap := collectSystemSnapshot()
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"cpu":        snap.Cpu,
+		"mem":        snap.Mem,
+		"disk":       snap.Disk,
+		"processes":  snap.ProcNum,
+		"procs":      snap.Procs,
+		"container":  snap.Ctr,
+		"updated_at": time.Now().Unix(),
 	})
 }

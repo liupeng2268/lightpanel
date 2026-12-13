@@ -332,8 +332,12 @@ func TestIndexTemplateRendersContainerScope(t *testing.T) {
 	if err := htmlRender.ExecuteTemplate(&noPSI, "system", data); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(noPSI.String(), `class="stat-value">—</div>`) {
+	// 压力卡现在带 data-ctr-metric 锚点供 5 秒局部刷新写入，占位符落在 span 内。
+	if !strings.Contains(noPSI.String(), `data-ctr-metric="pressure_some_percent">—</span>`) {
 		t.Fatal("PSI 缺失时压力卡应显示占位符而不是 0%")
+	}
+	if strings.Contains(noPSI.String(), `data-ctr-metric="pressure_some_percent">0.00`) {
+		t.Fatal("PSI 缺失时不得渲染成 0.00%，会被读成完全没压力")
 	}
 	if !strings.Contains(noPSI.String(), "内核未提供 PSI") {
 		t.Fatal("PSI 缺失时应说明原因，而不是留空让读者以为没有压力")

@@ -63,18 +63,21 @@ type BgConfig struct {
 	URL  string `json:"url"`
 }
 
+// ProcInfo 同时供模板渲染（/system 首屏）与 JSON 轮询（/api/system）使用，
+// 故带 json 标签：前端按小写键名取值，避免出现 "RssBytes" 这类 Go 风格键。
 type ProcInfo struct {
-	PID  int32
-	Name string
-	Cpu  float64
-	Mem  float64
-	// RssBytes 是常驻内存绝对值；Cpu/Mem 是百分比。
-	// Mem 的分母是容器内存限额（容器视图口径），-1 表示算不出。
+	PID  int32   `json:"pid"`
+	Name string  `json:"name"`
+	Cpu  float64 `json:"cpu"`
+	// Mem 是占容器内存限额的百分比（容器视图口径），-1 表示算不出。
 	// 之前用 gopsutil 的 MemoryPercent() 会拿宿主机 MemTotal 当分母，
 	// 容器里最大进程也只显示 0.04%，等于没有信息量。
-	RssBytes uint64
-	MemText  string
-	Owner    string
+	Mem float64 `json:"mem_percent"`
+	// RssBytes 是常驻内存绝对值，前端按限额换算比例时用它而不是 Mem。
+	RssBytes uint64 `json:"rss_bytes"`
+	// MemText 是「绝对值（占比）」的成品文案，由 Go 侧生成，前端只赋值。
+	MemText string `json:"mem_text"`
+	Owner   string `json:"owner"`
 }
 
 type DownloadTask struct {
