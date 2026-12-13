@@ -11,7 +11,6 @@ import (
 	"lightpanel/models"
 	"net/http"
 	"net/url"
-	"os"
 	"runtime"
 	"strconv"
 	"strings"
@@ -84,37 +83,6 @@ func replaceURLParams(url string) (string, error) {
 	return currentURL, nil
 }
 
-func testURL(url string) bool {
-	client := remoteClient(3 * time.Second)
-	resp, err := client.Head(url)
-	if err != nil {
-		return false
-	}
-	defer resp.Body.Close()
-	return resp.StatusCode == 200
-}
-
-// isSafeBinary 检查文件是否为安全的可执行文件
-// 通过检查文件头部 ELF 魔数和已知安全文件名模式
-func isSafeBinary(path string) bool {
-	f, err := os.Open(path)
-	if err != nil {
-		return false
-	}
-	defer f.Close()
-
-	header := make([]byte, 4)
-	if _, err := f.Read(header); err != nil {
-		return false
-	}
-
-	// 检查 ELF 魔数: 0x7f 'E' 'L' 'F'
-	if header[0] == 0x7f && header[1] == 'E' && header[2] == 'L' && header[3] == 'F' {
-		return true
-	}
-
-	return false
-}
 
 func initStoreCache(srcs []models.StoreSource, idx int) {
 	// Caller holds storeCacheLock; network requests have bounded time and size.
@@ -438,14 +406,6 @@ func apiDownloads(w http.ResponseWriter, r *http.Request) {
 		return true
 	})
 	json.NewEncoder(w).Encode(tasks)
-}
-func getDownloadTask(id string) (*models.DownloadTask, bool) {
-	v, ok := downloadTasks.Load(id)
-	if !ok {
-		return nil, false
-	}
-	t, ok := v.(*models.DownloadTask)
-	return t, ok
 }
 func apiDownloadAction(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/dl/action/"), "/")

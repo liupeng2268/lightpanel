@@ -220,7 +220,7 @@ func cgroupV1File(controllerAliases []string, name string) string {
 	paths := make([]string, 0, len(controllerAliases))
 	for _, controller := range controllerAliases {
 		rel := ""
-		if !(cgroupRootOverridden() && strings.TrimSpace(os.Getenv(procRootEnv)) == "") {
+		if !cgroupRootOverridden() || strings.TrimSpace(os.Getenv(procRootEnv)) != "" {
 			rel = self.v1[controller]
 		}
 		paths = append(paths, filepath.Join(root, controller, rel, name))

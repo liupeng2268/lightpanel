@@ -1,10 +1,10 @@
-> **本地自维护分支 v1.3.2-alt.12**（基于上游 `v1.3.2` = `4135bab`）：开工前先读 [AGENTS.md](AGENTS.md) 与 [docs/项目规范.md](docs/项目规范.md)。版本变更见 [CHANGELOG.md](CHANGELOG.md)，历史加固说明见 [HARDENING.md](HARDENING.md)，界面重构说明见 [REFACTOR.md](REFACTOR.md)。**构建只走 `scripts/build.sh <ver>`，部署只走 `scripts/deploy.sh`**；本地改动未提交上游，下方"上游原版"命令不会取得本分支的改动。
+> **本地自维护分支 v1.3.2-alt.13**（基于上游 `v1.3.2` = `4135bab`）：开工前先读 [AGENTS.md](AGENTS.md) 与 [docs/项目规范.md](docs/项目规范.md)。版本变更见 [CHANGELOG.md](CHANGELOG.md)，历史加固说明见 [HARDENING.md](HARDENING.md)，界面重构说明见 [REFACTOR.md](REFACTOR.md)。**构建只走 `scripts/build.sh <ver>`，部署只走 `scripts/deploy.sh`**；本地改动未提交上游，下方"上游原版"命令不会取得本分支的改动。
 
 <p align="center">
   <h1 align="center">🚀 朱雀面板 LightPanel</h1>
   <p align="center">一个极简的 Linux 服务器自部署二进制项目管理面板 | 单二进制 · 零依赖 · 无Docker</p>
   <p align="center">
-    <img src="https://img.shields.io/badge/version-v1.3.2--alt.12-blue.svg" alt="Version">
+    <img src="https://img.shields.io/badge/version-v1.3.2--alt.13-blue.svg" alt="Version">
     <img src="https://img.shields.io/badge/Go-1.25+-00ADD8.svg?logo=go" alt="Go">
     <img src="https://img.shields.io/badge/License-unspecified-lightgrey.svg" alt="License: 未声明">
     <img src="https://img.shields.io/badge/Platform-Linux%2FARM%2FOpenWrt-00ADD8.svg?logo=linux" alt="Platform">
@@ -103,11 +103,11 @@ git clone -b mybase https://github.com/liupeng2268/lightpanel.git
 cd lightpanel
 
 # 构建：vet → test → 交叉编译 → 可复现打包 → sha256（规范 C4/C5 的唯一产物出口）
-bash scripts/build.sh v1.3.2-alt.12            # 默认 linux/amd64
-bash scripts/build.sh v1.3.2-alt.12 linux arm64
+bash scripts/build.sh v1.3.2-alt.13            # 默认 linux/amd64
+bash scripts/build.sh v1.3.2-alt.13 linux arm64
 
 # 部署：双向 sha256 + 自动备份 + 失败回滚 + /health 版本探活
-bash scripts/deploy.sh <host> <port> dist/lightpanel-v1.3.2-alt.12-linux-amd64.tar.gz
+bash scripts/deploy.sh <host> <port> dist/lightpanel-v1.3.2-alt.13-linux-amd64.tar.gz
 ```
 
 > 不要手工 `go build` 发布：版本号只由 `-ldflags` 注入，手工编译会显示源码里的陈旧常量 `v1.3.1-hardened`（规范 C1）。
@@ -183,6 +183,15 @@ handlers/
   web/
     templates/          # 页面模板（index / system / login …）
     static/             # panel.css、apps.js 等静态资源
+docs/
+  项目规范.md           # A~F 六域 31 条工程约束（最高约束）
+  依赖许可证清单.md      # D5 落地：随产物分发的依赖与许可证义务
+  部署与回滚验证清单.md   # E1~E5 落地：部署/回滚后的逐项验收
+scripts/
+  build.sh              # 唯一构建出口（vet + lint + test + 交叉编译 + 可复现打包）
+  deploy.sh             # 唯一部署出口（双端 sha256 + 备份 + 失败回滚）
+  check_licenses.sh     # 依赖许可证扫描（只读离线复算）
+.golangci.yml           # lint 配置（基线 0 告警）
 ```
 
 ## 🎨 修改 UI

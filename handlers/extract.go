@@ -115,7 +115,7 @@ func extractZip(fpath, destDir string) bool {
 	if err != nil {
 		return false
 	}
-	defer r.Close()
+	defer func() { _ = r.Close() }()
 
 	var total uint64
 	if len(r.File) > 10000 {

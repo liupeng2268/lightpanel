@@ -2,6 +2,24 @@
 
 版本格式遵循 `docs/项目规范.md` 条款 C2：`v<上游基线>-alt.<N>`。每个版本段与 git tag 一一对应（F4）。
 
+## [v1.3.2-alt.13] - 2026-12-13
+
+**上游基线**：`v1.3.2` = `4135bab`
+
+### 变更
+
+- **引入 golangci-lint 并把基线修至零告警**：新增 `.golangci.yml`，启用 errcheck / govet / ineffassign / staticcheck / unused / bodyclose / misspell / unconvert；关闭纯风格类（`ST1000` 包注释、`ST1003` 命名大小写、`ST1013` 数字状态码）——本仓库大量代码继承自上游，强制改写状态码字面量只会制造无意义 diff。接入 `scripts/build.sh`（第 3/7 步，未装工具则跳过）与 CI（`golangci-lint-action@v8`，仅 amd64 跑一次）。
+  - errcheck 排除的是「返回值无法处置」而非「不想处理」：`Close`、写 HTTP 响应体的 `json.Encode`、`Remove/RemoveAll` 清理步骤失败不中断主流程；`os.WriteFile` / `os.MkdirAll` 等有实际后果的调用保留检查。
+  - 修掉生产代码 3 处真问题：`extractZip` 的 `defer r.Close()` 改为显式赋值丢弃（`zip.ReadCloser` 未被 `(io.Closer).Close` 规则匹配）；`page_settings.go` 的 `f.Seek` 失败改为按「读不到」处理（位置不对会把文件头当尾部日志展示，比空内容更误导）；`routes.go` 的 `srv.Shutdown` 失败改为记日志。
+- **删除 10 处死代码**：`detect.go` 的 `commonBinPaths` / `analyzeScript` / `detectNewExecutable` / `formatDetectedSize`（全盘扫描 `/usr/bin`、`/root`、`/home` 的旧检测路径，已被限定应用目录的 `combinedDetect` 取代——在容器里那些目录是宿主挂载视图，既慢又泄漏路径）；`downloads.go` 的 `testURL` / `isSafeBinary` / `getDownloadTask`；`process_unix.go` 与 `process_windows.go` 各自的 `killByPid` / `processBelongsToApp`（两平台都定义、都无调用点，是 `managedIdentityMatches` 的冗余包装）；`auth.go` 的 `markPasswordChanged`。
+- **新增两份规范落文档**：`docs/依赖许可证清单.md`（对应 D5，含实测的「随产物分发模块」矩阵）+ `scripts/check_licenses.sh`（只读离线复算，防止清单腐化）；`docs/部署与回滚验证清单.md`（对应 E1~E5，补齐 `rollback()` 只拷文件不校验的缺口）。
+
+### 说明
+
+- **为什么 `markPasswordChanged` 算死代码而不是缺陷**：它看起来像「首登改密后没清标记」，但 `saveAccount` 结尾调用 `logoutHandler` 清会话，改密后 `MustChangePassword=false` 且密码不再是默认值 → 下次登录 `isDefaultPassword=false` → 首登横幅自然消失。该函数是早期设计的残留，功能已被重新登录覆盖。
+- **删除死代码不减小二进制**：alt.12 已实测删 105 KB 源码常量后产物反增 1,107 B（Go 链接器本就剔除不可达符号）。删它的价值在可读性与 `unused` 基线，不在体积。
+- **lint 基线为何不设 `--new-from-rev` 增量豁免**：增量豁免会让存量慢慢腐坏，且掩盖「哪些是老债」。当前既已修到 0，全量跑成本可接受（约 15 秒）。
+
 ## [v1.3.2-alt.12] - 2026-12-13
 
 **上游基线**：`v1.3.2` = `4135bab`

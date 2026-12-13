@@ -4,7 +4,6 @@ package handlers
 
 import (
 	"context"
-	"lightpanel/models"
 	"os"
 	"os/exec"
 	"strconv"
@@ -39,11 +38,6 @@ func isProcessAlive(pid int) bool {
 	}
 	return true
 }
-func killByPid(pid int) {
-	if pid > 1 {
-		_ = syscall.Kill(pid, syscall.SIGTERM)
-	}
-}
 func killAppProcess(pid int) {
 	if pid <= 1 {
 		return
@@ -62,4 +56,3 @@ func killAppProcess(pid int) {
 	}
 	_ = syscall.Kill(target, syscall.SIGKILL)
 }
-func processBelongsToApp(pid int, app *models.Project) bool { return managedIdentityMatches(pid, app) }

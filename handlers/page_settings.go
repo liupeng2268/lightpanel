@@ -277,14 +277,19 @@ func logPage(w http.ResponseWriter, r *http.Request) {
 			if offset < 0 {
 				offset = 0
 			}
-			f.Seek(offset, 0)
-			buf := make([]byte, readSize)
-			n, _ := f.Read(buf)
-			_ = f.Close()
-			if n > 0 {
-				content = string(buf[:n])
-				if idx := strings.Index(content, "\n"); idx >= 0 && offset > 0 {
-					content = content[idx+1:]
+			// Seek 失败时按「读不到」处理：位置不对会把文件头当尾部日志展示，
+			// 比空内容更容易误导。
+			if _, err := f.Seek(offset, 0); err != nil {
+				_ = f.Close()
+			} else {
+				buf := make([]byte, readSize)
+				n, _ := f.Read(buf)
+				_ = f.Close()
+				if n > 0 {
+					content = string(buf[:n])
+					if idx := strings.Index(content, "\n"); idx >= 0 && offset > 0 {
+						content = content[idx+1:]
+					}
 				}
 			}
 		}

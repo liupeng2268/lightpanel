@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -116,7 +117,10 @@ func ListenAndServe() error {
 		StopAllManagedApps()
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		srv.Shutdown(ctx)
+		// 关闭超时只影响「能否等完在途请求」，进程即将退出，记录后继续。
+		if err := srv.Shutdown(ctx); err != nil {
+			log.Printf("关闭 Web 服务超时或出错: %v", err)
+		}
 	}()
 
 	return srv.ListenAndServe()

@@ -47,8 +47,8 @@ if [ -f "$ROOT/README.md" ]; then
   fi
 fi
 
-# ---- 1/6 环境校验 ----
-echo "=== 1/6 环境校验 ==="
+# ---- 1/7 环境校验 ----
+echo "=== 1/7 环境校验 ==="
 if [ -n "${LIGHTPANEL_GO:-}" ]; then
   GO="$LIGHTPANEL_GO"
 elif command -v go >/dev/null 2>&1; then
@@ -76,16 +76,34 @@ echo "target    = $TARGET_OS/$TARGET_ARCH"
 echo "goproxy   = $GOPROXY"
 "$GO" version
 
-# ---- 2/6 静态检查 ----
-echo "=== 2/6 go vet ==="
+# ---- 2/7 静态检查 ----
+echo "=== 2/7 go vet ==="
 "$GO" vet ./...
 
-# ---- 3/6 测试 ----
-echo "=== 3/6 go test ==="
+# ---- 3/7 golangci-lint（规范 D1，有则跑，无则跳过）----
+# lint 是 vet 的超集，但工具需单独安装（51 MB）。不把「没装工具」当成失败，
+# 否则新环境无法构建；装上时必须零告警（基线已在 2026-12-13 修至 0）。
+echo "=== 3/7 golangci-lint ==="
+LINT=""
+if command -v golangci-lint >/dev/null 2>&1; then
+  LINT="golangci-lint"
+elif [ -x "$ROOT/../tools/bin/golangci-lint" ]; then
+  LINT="$ROOT/../tools/bin/golangci-lint"
+elif [ -x "$ROOT/../tools/bin/golangci-lint.exe" ]; then
+  LINT="$ROOT/../tools/bin/golangci-lint.exe"
+fi
+if [ -n "$LINT" ]; then
+  "$LINT" run --timeout 5m
+else
+  echo "跳过：未找到 golangci-lint（装法见 .golangci.yml 头部注释）"
+fi
+
+# ---- 4/7 测试 ----
+echo "=== 4/7 go test ==="
 "$GO" test ./...
 
-# ---- 4/6 交叉编译 ----
-echo "=== 4/6 交叉编译 ==="
+# ---- 5/7 交叉编译 ----
+echo "=== 5/7 交叉编译 ==="
 PKG="lightpanel-${VERSION}-${TARGET_OS}-${TARGET_ARCH}"
 WORK="$(mktemp -d)"
 # 不用 rm -rf：本机安全策略会拦截递归删除，改用文件级删除
@@ -104,16 +122,16 @@ if ! grep -aq -- "$VERSION" "$WORK/$PKG/lightpanel"; then
 fi
 echo "版本注入校验：通过"
 
-# ---- 5/6 打包 ----
-echo "=== 5/6 打包 ==="
+# ---- 6/7 打包 ----
+echo "=== 6/7 打包 ==="
 mkdir -p "$ROOT/dist"
 # 可复现打包：固定排序、mtime、属主，gzip 不写时间戳（规范 C6）
 tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner \
   -cf - -C "$WORK" "$PKG" | gzip -n -9 > "$ROOT/dist/$PKG.tar.gz"
 ( cd "$ROOT/dist" && sha256sum "$PKG.tar.gz" > "$PKG.tar.gz.sha256" )
 
-# ---- 6/6 摘要 ----
-echo "=== 6/6 摘要 ==="
+# ---- 7/7 摘要 ----
+echo "=== 7/7 摘要 ==="
 ls -l "$ROOT/dist/$PKG.tar.gz"
 cat "$ROOT/dist/$PKG.tar.gz.sha256"
 echo

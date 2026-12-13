@@ -29,8 +29,11 @@
 ## 三、改完必须满足（否则不算完成）
 
 - `go vet ./...` 0 告警、`go test ./...` 全绿
+- `golangci-lint run` 0 告警（配置见 `.golangci.yml`，基线于 2026-12-13 修至 0；未装工具时 `build.sh` 会跳过，但 CI 会跑）
 - 行为改动 = 源码 + 测试 + `CHANGELOG.md` 条目，同一次提交（B2）
 - 进程管理相关改动必须覆盖三类边界：进程活但无 `pid.pid`、`pid.pid` 在但进程已死、PID 被复用（D3）
+- 新增第三方依赖须登记到 `docs/依赖许可证清单.md` 并跑 `scripts/check_licenses.sh` 复核（D5）
+- 部署或**回滚**后按 `docs/部署与回滚验证清单.md` 逐项验收（E1~E5）
 - 阶段收尾更新 `.planning/2026-12-11-panel-dev/` 三件套（F1）
 
 ---
@@ -38,14 +41,18 @@
 ## 四、常用命令
 
 ```bash
-# 构建（唯一出口，产物在 dist/，含 sha256）
+# 构建（唯一出口，含 vet + lint + test + 交叉编译 + 可复现打包 + sha256）
 scripts/build.sh v1.3.2-alt.1
 
 # 部署（双端 sha256 校验 + 自动备份 + 失败回滚）
 scripts/deploy.sh <host> <port> dist/lightpanel-v1.3.2-alt.1-linux-amd64.tar.gz
+
+# 依赖许可证体检（只读、离线）
+scripts/check_licenses.sh
 ```
 
 工具链：`../tools/go`（go1.25.0 便携版）；`GOPROXY=https://goproxy.cn,direct`；`GOSUMDB=off`。
+lint 工具：`GOPROXY=https://goproxy.cn,direct GOBIN=<repo>/../tools/bin go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.1.6`
 
 ---
 
@@ -66,6 +73,7 @@ scripts/deploy.sh <host> <port> dist/lightpanel-v1.3.2-alt.1-linux-amd64.tar.gz
 - 禁止对外声明任何许可证（包括 MIT）
 - 禁止公开发布本仓库的构建产物
 - 如需公开或分发，先向上游作者提 issue 请求补充 LICENSE
+- 依赖方的许可证义务（BSD-3 / Apache-2.0 / MPL-2.0 分布）见 `docs/依赖许可证清单.md`
 
 ---
 

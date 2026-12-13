@@ -48,6 +48,15 @@ jobs:
       - name: go vet
         run: go vet ./...
 
+      # lint 基线为 0 告警（2026-12-13 达成，配置见 .golangci.yml）。
+      # 只在 amd64 上跑一次：lint 结果与架构无关，矩阵里重复跑纯浪费时间。
+      - name: golangci-lint
+        if: matrix.target.arch == 'amd64'
+        uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.1.6
+          args: --timeout 5m
+
       - name: go test
         run: go test ./...
 

@@ -1,0 +1,85 @@
+# golangci-lint 配置 —— 对应 docs/项目规范.md D1（质量门禁）与 D5（依赖相容）
+#
+# 设计原则（三条，按优先级）：
+# 1. **只开能指向真实缺陷的 linter**。风格争议项（如 ST1013 数字状态码）不开——
+#    本仓库大量代码继承自上游，强制改写状态码字面量只会制造无意义的 diff。
+# 2. **区分「噪音」与「隐患」**。`defer f.Close()`、`json.Encode` 到响应体这类
+#    无处可报的错误返回值归为噪音并排除；`os.WriteFile` / `os.MkdirAll` /
+#    `os.Remove` 的失败会导致配置或数据静默丢失，保留检查。
+# 3. **基线为「零告警」**。2026-12-13 引入时已把生产代码的 3 处真问题修掉
+#    （`zip.ReadCloser.Close`、`f.Seek`、`srv.Shutdown`），因此 CI 可直接全量跑，
+#    不需要 `--new-from-rev` 之类的增量豁免——增量豁免会让存量慢慢腐坏。
+#
+# 用法：
+#   golangci-lint run                                   # 全量
+#   golangci-lint run --new-from-rev=origin/mybase      # 只看本次改动（本地快查）
+#
+# 工具安装（本机无网络直连，走镜像）：
+#   GOPROXY=https://goproxy.cn,direct GOBIN=<repo>/../tools/bin \
+#     go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.1.6
+
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+
+linters:
+  default: none
+  enable:
+    - errcheck        # 未处置的错误返回
+    - govet           # 标准 vet
+    - ineffassign     # 赋值后从未使用
+    - staticcheck     # 静态缺陷（关闭纯风格类，见下）
+    - unused          # 未使用的标识符（承接 2026-12-13 删 tpl_*.go 的同类问题）
+    - bodyclose       # HTTP 响应体未关闭（真实泄漏）
+    - misspell        # 英文拼写
+    - unconvert       # 冗余类型转换
+  settings:
+    errcheck:
+      # 排除的是「返回值无法有效处置」的一类，不是「不想处理」的一类：
+      # - Close：只读句柄关闭失败无补救手段
+      # - json.Encoder.Encode 写 HTTP 响应：响应头已发出，写失败只能断开
+      # - Remove/RemoveAll：清理步骤失败不该中断主流程
+      # 仍保留 os.WriteFile / os.MkdirAll / os.Open 等有实际后果的调用。
+      exclude-functions:
+        - (io.Closer).Close
+        - (*os.File).Close
+        - (*compress/gzip.Writer).Close
+        - (*compress/gzip.Reader).Close
+        - (*encoding/json.Encoder).Encode
+        - (net/http.ResponseWriter).Write
+        - (*bufio.Writer).Write
+        - (*os.File).WriteString
+        - io.Copy
+        - os.Remove
+        - os.RemoveAll
+        - os.Setenv
+        - (net/http.Server).Shutdown
+      check-type-assertions: false
+      check-blank: false
+    staticcheck:
+      checks:
+        - all
+        - -ST1000   # 包注释：上游结构不要求
+        - -ST1003   # 命名大小写：上游大量 ID/URL 缩写，不强制
+        - -ST1013   # 数字状态码：纯风格，禁用可读字面量反而降低可读性
+        - -ST1020   # 注释格式
+        - -ST1021
+        - -ST1022
+  exclusions:
+    # 测试文件里构造 fixture 的写文件/建目录失败无需逐条断言：
+    # 出错时用例自然失败，再断言错误只会掩盖真正的失败原因。
+    rules:
+      - path: _test\.go
+        linters: [errcheck]
+
+issues:
+  # 不设上限：默认 50 条会把真问题藏在截断里
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+formatters:
+  # 不启用 gofmt：本仓库受 .gitattributes 约束保持 CRLF，gofmt 按 LF 判定会全文件报差异。
+  # 语法层面的格式问题由 `go vet` 与编译覆盖。
+  enable: []

@@ -187,20 +187,6 @@ func isFirstLogin(r *http.Request) bool {
 	return sessData != nil && sessData.FirstLogin
 }
 
-func markPasswordChanged(w http.ResponseWriter, r *http.Request) {
-	cookie, _ := r.Cookie("lp_session")
-	if cookie == nil {
-		return
-	}
-	sessData := getSessionData(cookie.Value)
-	if sessData == nil {
-		return
-	}
-	sessionFile := filepath.Join(sessionDir, filepath.Base(cookie.Value)+".json")
-	sessData.FirstLogin = false
-	data, _ := json.Marshal(sessData)
-	_ = os.WriteFile(sessionFile, data, 0600)
-}
 
 func createSession(w http.ResponseWriter, firstLogin bool, secure ...bool) string {
 	var user models.UserConfig

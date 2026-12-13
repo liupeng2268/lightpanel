@@ -230,7 +230,10 @@ func TestPublicClientChecksRedirectAndAddresses(t *testing.T) {
 	mockRemote(t, func(r *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 302, Header: http.Header{"Location": []string{"http://127.0.0.1/private"}}, Body: io.NopCloser(strings.NewReader("")), Request: r}, nil
 	})
-	if _, err := remoteClient(time.Second).Get("https://public.example/file"); err == nil {
+	if resp, err := remoteClient(time.Second).Get("https://public.example/file"); err == nil {
+		// 用例期望这里报错（拒绝跟随重定向）；err==nil 说明防护失效，
+		// 但响应体仍要关闭，否则失败路径会泄漏连接。
+		_ = resp.Body.Close()
 		t.Fatal("followed private redirect")
 	}
 	for _, raw := range []string{"http://localhost/x", "http://[::]/x", "ftp://example.com/a", "http://user:secret@example.com/a"} {
@@ -392,7 +395,7 @@ func TestInstallCommitConfigFailureLeavesNoApp(t *testing.T) {
 	}
 	appOpMu.Unlock()
 	if _, err := os.Stat(j.target); !os.IsNotExist(err) {
-		t.Fatal(fmt.Sprintf("failed commit retained target: %v", err))
+		t.Fatalf("failed commit retained target: %v", err)
 	}
 }
 
