@@ -3,11 +3,8 @@ package handlers
 import (
 	"net/http"
 	"sync"
-	"time"
 
 	"github.com/gorilla/websocket"
-
-	"lightpanel/models"
 )
 
 var terminalUpgrader = websocket.Upgrader{
@@ -77,21 +74,4 @@ func terminalWS(w http.ResponseWriter, r *http.Request) {
 
 	session := newTerminalSession(conn, loadTerminalConfig())
 	session.run()
-}
-
-// terminalSession 在 Task 4 实现 PTY 会话；这里是占位桩，保证本任务可编译。
-// 桩行为：等待首条消息或读超时后立即结束，不启动 PTY、不留任何副作用。
-// Task 4 将整体替换本桩。
-type terminalSession struct {
-	conn *websocket.Conn
-}
-
-func newTerminalSession(conn *websocket.Conn, cfg models.TerminalConfig) *terminalSession {
-	_ = cfg // Task 4 使用：空闲超时与输出限额
-	return &terminalSession{conn: conn}
-}
-
-func (s *terminalSession) run() {
-	_ = s.conn.SetReadDeadline(time.Now().Add(30 * time.Second))
-	_, _, _ = s.conn.ReadMessage() // 等首条消息或超时即结束（占位）
 }
