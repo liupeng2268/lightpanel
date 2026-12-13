@@ -60,7 +60,9 @@ func terminalWS(w http.ResponseWriter, r *http.Request) {
 		terminalSessions.Unlock()
 		return // Upgrade 已写响应
 	}
+	terminalSessions.Lock()
 	terminalSessions.current = conn
+	terminalSessions.Unlock()
 
 	session := newTerminalSession(conn, loadTerminalConfig())
 	session.run()
