@@ -37,6 +37,9 @@
   document.querySelectorAll('[data-scope]').forEach(b=>b.setAttribute('aria-selected',String(b===button)));
   document.querySelectorAll('[data-scope-panel]').forEach(panel=>{panel.style.display=panel.dataset.scopePanel===button.dataset.scope?(panel.tagName==='SECTION'?'grid':'block'):'none';});
  }));
+ // 百分比统一两位小数，与模板 pct 函数同口径（见 handlers/percent.go）。
+ // 计数型指标（PIDs、进程数）不做补零，否则会把「92 个」显示成「92.00 个」。
+ const fixed=value=>Number(value).toFixed(2), percentKeys=new Set(['cpu','mem','disk']);
  function bytesText(n){
   if(!n||n<0)return '0 B';
   const units=['B','KB','MB','GB','TB'];let value=n,index=0;
@@ -45,13 +48,13 @@
  }
  function refreshContainer(ctr){
   if(!ctr||!ctr.detected)return;
-  document.querySelectorAll('[data-ctr-metric]').forEach(el=>{const value=ctr[el.dataset.ctrMetric];if(typeof value==='number'&&value>=0)el.textContent=value;});
+  document.querySelectorAll('[data-ctr-metric]').forEach(el=>{const key=el.dataset.ctrMetric,value=ctr[key];if(typeof value!=='number'||value<0)return;el.textContent=key.endsWith('_percent')?fixed(value):value;});
   document.querySelectorAll('[data-ctr-meter]').forEach(el=>{const value=ctr[el.dataset.ctrMeter];if(typeof value==='number'&&value>=0)el.style.width=Math.max(0,Math.min(100,value))+'%';});
   const put=(key,text)=>{document.querySelectorAll('[data-ctr-text='+key+']').forEach(el=>el.textContent=text);};
   put('mem_pair',bytesText(ctr.mem_used_bytes)+' / '+(ctr.mem_limit_bytes>0?bytesText(ctr.mem_limit_bytes):'不限'));
   put('cores','配额 '+(ctr.cpu_limit_cores>0?ctr.cpu_limit_cores.toFixed(2)+' 核':'不限'));
   put('pids_limit','上限 '+(ctr.pids_limit>0?ctr.pids_limit:'不限'));
-  put('pressure_note',ctr.pressure_some_percent>=0?('full '+Math.max(0,ctr.pressure_full_percent||0)+'% · OOM '+(ctr.oom_kill_count||0)+' 次'):'内核未提供 PSI');
+  put('pressure_note',ctr.pressure_some_percent>=0?('full '+fixed(Math.max(0,ctr.pressure_full_percent||0))+'% · OOM '+(ctr.oom_kill_count||0)+' 次'):'内核未提供 PSI');
   put('disk_note',ctr.disk_note_text||('面板数据 '+bytesText(ctr.disk_data_bytes||0)));
   put('meta','容器 '+ctr.id+(ctr.os?' · '+ctr.os:'')+' · 峰值 '+bytesText(ctr.mem_peak_bytes)+' · Swap '+bytesText(ctr.swap_used_bytes)+' / '+(ctr.swap_limit_bytes>0?bytesText(ctr.swap_limit_bytes):'不限')+'（峰值 '+bytesText(ctr.swap_peak_bytes)+'）'+(ctr.source_note?' · '+ctr.source_note:'')+' ·〈主机〉视图的 CPU/内存/磁盘为宿主机数据');
  }
@@ -59,7 +62,7 @@
   if(refreshing)return;refreshing=true;
   try {
    const data=await(await LP.request('/api/overview')).json();
-   document.querySelectorAll('[data-metric]').forEach(el=>el.textContent=data[el.dataset.metric]);
+   document.querySelectorAll('[data-metric]').forEach(el=>{const key=el.dataset.metric,value=data[key];el.textContent=percentKeys.has(key)?fixed(value):value;});
    document.querySelectorAll('[data-meter]').forEach(el=>el.style.width=Math.max(0,Math.min(100,data[el.dataset.meter]))+'%');
    refreshContainer(data.container);
    items().forEach(item=>{

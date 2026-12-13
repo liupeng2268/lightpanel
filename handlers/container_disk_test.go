@@ -38,7 +38,7 @@ func TestDiskViewWithoutQuota(t *testing.T) {
 
 	note, percent := diskView(0, 345*1024*1024)
 	if percent != diskPercentUnknown {
-		t.Fatalf("无配额且 statfs 不可信时占比应为未知（%d），得到 %d", diskPercentUnknown, percent)
+		t.Fatalf("无配额且 statfs 不可信时占比应为未知（%v），得到 %v", diskPercentUnknown, percent)
 	}
 	if !strings.Contains(note, diskQuotaEnv) {
 		t.Fatalf("无配额时应提示注入变量，得到 %q", note)
@@ -52,7 +52,7 @@ func TestDiskViewFallsBackToStatfsOnDedicatedVolume(t *testing.T) {
 
 	note, percent := diskView(0, 0)
 	if percent != 24 {
-		t.Fatalf("整盘使用率 = %d，期望 24", percent)
+		t.Fatalf("整盘使用率 = %v，期望 24", percent)
 	}
 	if !strings.Contains(note, "整盘已用 12.0 GB / 50.0 GB") {
 		t.Fatalf("应给出与内存卡同构的「已用 / 总量」对照，得到 %q", note)
@@ -66,7 +66,7 @@ func TestDiskViewIgnoresHostOverlayStatfs(t *testing.T) {
 			defer stubDiskUsageProbe(fstype, 3500<<30, 1100<<30, true)()
 			_, percent := diskView(0, 100<<20)
 			if percent != diskPercentUnknown {
-				t.Fatalf("%s 上的 statfs 属宿主聚合视图，占比应为未知，得到 %d", fstype, percent)
+				t.Fatalf("%s 上的 statfs 属宿主聚合视图，占比应为未知，得到 %v", fstype, percent)
 			}
 		})
 	}
@@ -76,7 +76,7 @@ func TestDiskViewWithQuotaClampsPercent(t *testing.T) {
 	quota := uint64(15 * 1024 * 1024 * 1024)
 	note, percent := diskView(quota, int64(quota)+1024)
 	if percent != 100 {
-		t.Fatalf("超额应封顶 100，得到 %d", percent)
+		t.Fatalf("超额应封顶 100，得到 %v", percent)
 	}
 	// 大字是百分比，15.0 GB 只出现在小字说明里，与内存、CPU 卡同构。
 	if !strings.Contains(note, "面板数据") || !strings.Contains(note, "/ 15.0 GB") {
@@ -90,7 +90,7 @@ func TestDiskPercentWithinRange(t *testing.T) {
 	for _, data := range []int64{0, 1 << 20, int64(quota / 2), int64(quota)} {
 		_, percent := diskView(quota, data)
 		if percent < 0 || percent > 100 {
-			t.Fatalf("data=%d 时占比 %d 越界", data, percent)
+			t.Fatalf("data=%d 时占比 %v 越界", data, percent)
 		}
 	}
 }

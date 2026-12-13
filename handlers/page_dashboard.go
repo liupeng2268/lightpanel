@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"html/template"
 	"log"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -22,20 +23,21 @@ import (
 	"lightpanel/models"
 )
 
-var cpuPercent atomic.Int32
+// cpuPercent 存 math.Float64bits：百分比要两位小数，int32 截断会丢精度。
+var cpuPercent atomic.Uint64
 
 func init() {
 	go func() {
 		for {
 			val, err := cpu.Percent(time.Second, false)
 			if err == nil && len(val) > 0 {
-				cpuPercent.Store(int32(val[0]))
+				cpuPercent.Store(math.Float64bits(val[0]))
 			}
 		}
 	}()
 }
 
-func getCpuPercent() int { return int(cpuPercent.Load()) }
+func getCpuPercent() float64 { return roundPercent(math.Float64frombits(cpuPercent.Load())) }
 
 func autoStartApps() {
 	appOpMu.Lock()
@@ -178,13 +180,13 @@ func indexPage(w http.ResponseWriter, r *http.Request) {
 	var bgConfig models.BgConfig
 	_ = LoadJSON(config.ConfigBg, &bgConfig)
 
-	memVal := 0
+	memVal := 0.0
 	if memInfo != nil {
-		memVal = int(memInfo.UsedPercent)
+		memVal = roundPercent(memInfo.UsedPercent)
 	}
-	diskVal := 0
+	diskVal := 0.0
 	if diskInfo != nil {
-		diskVal = int(diskInfo.UsedPercent)
+		diskVal = roundPercent(diskInfo.UsedPercent)
 	}
 
 	createErr := ""
@@ -227,13 +229,13 @@ func systemPage(w http.ResponseWriter, r *http.Request) {
 	cpuVal := getCpuPercent()
 	memInfo, _ := mem.VirtualMemory()
 	diskInfo, _ := disk.Usage(config.DataDir)
-	memVal := 0
+	memVal := 0.0
 	if memInfo != nil {
-		memVal = int(memInfo.UsedPercent)
+		memVal = roundPercent(memInfo.UsedPercent)
 	}
-	diskVal := 0
+	diskVal := 0.0
 	if diskInfo != nil {
-		diskVal = int(diskInfo.UsedPercent)
+		diskVal = roundPercent(diskInfo.UsedPercent)
 	}
 
 	_ = htmlRender.ExecuteTemplate(w, "system", map[string]any{

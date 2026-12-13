@@ -92,10 +92,10 @@ func TestCollectContainerStats(t *testing.T) {
 		t.Fatal("Detected 为真时 MemLimitBytes 不应为 0")
 	}
 	if stats.MemUsedPercent < 0 || stats.MemUsedPercent > 100 {
-		t.Fatalf("内存占比越界: %d", stats.MemUsedPercent)
+		t.Fatalf("内存占比越界: %.2f", stats.MemUsedPercent)
 	}
 	if stats.CPUUsedPercent < 0 || stats.CPUUsedPercent > 100 {
-		t.Fatalf("CPU 占比越界: %d", stats.CPUUsedPercent)
+		t.Fatalf("CPU 占比越界: %.2f", stats.CPUUsedPercent)
 	}
 	if stats.Detected && stats.MemUsedBytes > stats.MemLimitBytes {
 		t.Fatalf("已用内存 %d 超过限额 %d", stats.MemUsedBytes, stats.MemLimitBytes)
@@ -194,8 +194,8 @@ func TestCollectContainerStatsFromCgroupV2(t *testing.T) {
 	if stats.MemLimitBytes != 4724461568 || stats.MemUsedBytes != 197009408 || stats.MemPeakBytes != 861016064 {
 		t.Fatalf("内存字段解析错误: %+v", stats)
 	}
-	if stats.MemUsedPercent != 4 {
-		t.Fatalf("内存占比 = %d，期望 4（197 MB / 4.4 GiB）", stats.MemUsedPercent)
+	if stats.MemUsedPercent != 4.17 {
+		t.Fatalf("内存占比 = %.2f，期望 4.17（197009408 B / 4724461568 B）", stats.MemUsedPercent)
 	}
 	if stats.CPULimitCores != 1.26 {
 		t.Fatalf("CPU 配额 = %v，期望 1.26", stats.CPULimitCores)
@@ -211,7 +211,7 @@ func TestCollectContainerStatsFromCgroupV2(t *testing.T) {
 	}
 	// 压力信号：沙盒实测停滞为零、无 OOM、匿名页重读 579 次。
 	if stats.PressureSomePercent != 0 || stats.PressureFullPercent != 0 {
-		t.Fatalf("PSI 解析错误: some=%d full=%d，期望均为 0", stats.PressureSomePercent, stats.PressureFullPercent)
+		t.Fatalf("PSI 解析错误: some=%.2f full=%.2f，期望均为 0", stats.PressureSomePercent, stats.PressureFullPercent)
 	}
 	if stats.OOMKillCount != 0 {
 		t.Fatalf("OOM 次数 = %d，期望 0", stats.OOMKillCount)
@@ -267,15 +267,15 @@ func TestIndexTemplateRendersContainerScope(t *testing.T) {
 	InitTemplates()
 	view := containerView{
 		Detected: true, ID: "0eb730dd-5bd", OS: "Ubuntu 26.04.1 LTS",
-		MemPercent: 4, CPUPercent: 12,
+		MemPercent: 4.17, CPUPercent: 12.35,
 		MemUsedText: "197.0 MB", MemLimitText: "4.4 GB", MemPeakText: "861.0 MB",
 		CPUCoresText: "1.26", PidsUsed: 92, PidsLimitText: "512",
 		SwapUsedText: "14.4 MB", SwapLimitText: "不限", SwapPeakText: "16.6 MB",
-		DiskNoteText: "面板数据 345.2 MB / 15.0 GB", DiskUsedPercent: 2,
-		PressurePercent: 0, PressureNoteText: "full 0% · OOM 0 次",
+		DiskNoteText: "面板数据 345.2 MB / 15.0 GB", DiskUsedPercent: 2.25,
+		PressurePercent: 0, PressureNoteText: "full 0.00% · OOM 0 次",
 	}
 	data := map[string]any{
-		"Apps": map[string]models.Project{}, "Cpu": 1, "Mem": 2, "Disk": 3, "ProcNum": 4,
+		"Apps": map[string]models.Project{}, "Cpu": 1.0, "Mem": 2.0, "Disk": 3.0, "ProcNum": 4,
 		"Ctr": view, "Uptime": "9天14时", "Sidebar": template.HTML(""), "Topbar": template.HTML(""),
 		"BgUrl": "", "FirstLogin": false, "FailInfo": (*FailInfo)(nil), "CreateErr": "",
 	}
@@ -293,7 +293,7 @@ func TestIndexTemplateRendersContainerScope(t *testing.T) {
 	if err := htmlRender.ExecuteTemplate(&system, "system", data); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"容器视图", "内存·占限额", "配额 1.26 核", "上限 512", "磁盘·占配额", "15.0 GB", "内存压力", "full 0% · OOM 0 次"} {
+	for _, want := range []string{"容器视图", "内存·占限额", "配额 1.26 核", "上限 512", "磁盘·占配额", "15.0 GB", "内存压力", "full 0.00% · OOM 0 次"} {
 		if !strings.Contains(system.String(), want) {
 			t.Fatalf("系统监控页容器视图缺少 %q", want)
 		}
@@ -306,7 +306,7 @@ func TestIndexTemplateRendersContainerScope(t *testing.T) {
 	// 占比不可计算时（无配额且 statfs 不可信）必须显示占位符，不能渲染成 0%——
 	// 后者会被读成「几乎没占用」，是比不显示更误导的结论。
 	data["Ctr"] = containerView{
-		Detected: true, ID: view.ID, MemPercent: 4, CPUPercent: 12,
+		Detected: true, ID: view.ID, MemPercent: 4.17, CPUPercent: 12.35,
 		MemUsedText: "197.0 MB", MemLimitText: "4.4 GB", CPUCoresText: "1.26",
 		PidsUsed: 92, PidsLimitText: "512", SwapUsedText: "14.4 MB", SwapLimitText: "不限",
 		DiskNoteText: "面板数据 345.2 MB · 配额未提供", DiskUsedPercent: diskPercentUnknown,
@@ -322,10 +322,10 @@ func TestIndexTemplateRendersContainerScope(t *testing.T) {
 	// PSI 缺失（内核 < 4.20 或未启用 CONFIG_PSI）时同样不能落成 0%——
 	// 0% 会被读成「完全没压力」，与磁盘卡的取舍一致。
 	data["Ctr"] = containerView{
-		Detected: true, ID: view.ID, MemPercent: 4, CPUPercent: 12,
+		Detected: true, ID: view.ID, MemPercent: 4.17, CPUPercent: 12.35,
 		MemUsedText: "197.0 MB", MemLimitText: "4.4 GB", CPUCoresText: "1.26",
 		PidsUsed: 92, PidsLimitText: "512", SwapUsedText: "14.4 MB", SwapLimitText: "不限",
-		DiskNoteText: "面板数据 345.2 MB / 15.0 GB", DiskUsedPercent: 2,
+		DiskNoteText: "面板数据 345.2 MB / 15.0 GB", DiskUsedPercent: 2.25,
 		PressurePercent: pressureUnknown, PressureNoteText: "内核未提供 PSI",
 	}
 	var noPSI bytes.Buffer

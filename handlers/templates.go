@@ -110,6 +110,9 @@ func InitTemplates() {
 			"getBgUrl":   getBgURL,
 			"getLogoUrl": getLogoURL,
 			"asset":      asset,
+			// pct / pctWidth 是百分比两位小数的唯一格式化入口（见 percent.go）。
+			"pct":      formatPercent,
+			"pctWidth": percentWidth,
 		}
 
 		tmpl := template.Must(template.New("").Funcs(funcMap).ParseFS(webFiles, "web/templates/*.html"))

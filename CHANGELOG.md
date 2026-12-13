@@ -2,6 +2,31 @@
 
 版本格式遵循 `docs/项目规范.md` 条款 C2：`v<上游基线>-alt.<N>`。每个版本段与 git tag 一一对应（F4）。
 
+## [v1.3.2-alt.10] - 2026-12-13
+
+**上游基线**：`v1.3.2` = `4135bab`
+
+### 变更
+
+- **容器卡片顺序与主机视图对齐**：`/` 容器块改为 CPU → 内存 → 磁盘 → PIDs，`/system` 容器块改为 CPU → 内存 → 磁盘 → PIDs → 内存压力。此前容器块与上方主机块的读法顺序不一致（内存在前、CPU 在后），跨块对照要重新定位。
+- **百分比精确到两位小数**：主机与容器的 CPU / 内存 / 磁盘 / 内存压力占比全部由 `int` 截断改为 `float64`，在计算出口统一 `roundPercent` 到 0.01。
+  - 新增 `handlers/percent.go`：`roundPercent`（四舍五入到两位小数，拦 `NaN`/`Inf`）、`formatPercent`（固定两位小数字符串）、`percentWidth`（进度条宽度，越界收敛到 0–100）。
+  - `templates.go` 注册 `pct`、`pctWidth` 两个模板函数，模板里不再出现裸的整数格式化。
+  - `cpuPercent` / `containerCPUPercent` 由 `atomic.Int32` 改 `atomic.Uint64` 存 `math.Float64bits`，避免原子变量丢小数。
+  - 计数型字段（`pids_current`、`processes`、`oom_kill_count`）保持整数，前端按 key 后缀 `_percent` 判断是否补两位小数——否则「92 个」会显示成「92.00 个」。
+- **布局配套**：`.stat-value` 加 `font-variant-numeric: tabular-nums` 与 `white-space: nowrap`（小数位跳动时数字不横向抖）；新增 `.stat-grid` / `.stat-grid-5` 栅格，≤900px 回落两列。`100.00%` 比 `100%` 宽近一倍，5 列在窄屏必然挤压，用栅格回落而不是缩字号。
+- **接口字段类型变更**：`mem_used_percent`、`cpu_used_percent`、`disk_used_percent`、`pressure_some_percent`、`pressure_full_percent`，以及 `/api/overview` 顶层的 `cpu`、`mem`、`disk` 由整数改浮点（JSON 中可能出现 `4.17`）。做整数比较的调用方需同步。
+
+### 说明
+
+- **两位小数是展示精度，不是测量准确度**。内存（`memory.current / memory.max`，字节相除）与磁盘（配额比值）的 0.01% 基本可信；CPU 是 `/proc/stat` 差分采样（主机 1s、容器 2s），采样点之间的尖峰已被平均掉，准确度仍是 ±1% 量级。原先的 `int()` 截断是把 `4.17%` 说成 `4%`，属于人为引入误差；现在如实呈现，但不构成精度承诺。
+
+### 验证
+
+- `go vet ./...` 干净；`go test ./...` 全通过（`clampPercent`、`diskView` 断言改为两位小数精度，新增 `Inf` 不可用、`7.777 → 7.78` 舍入、`4.17%` 内存占比、`full 4.00%` 说明行断言）
+- 沙盒 `v1.3.2-alt.10`：`/api/overview` → `mem_used_percent=4.17`、容器卡顺序 CPU→内存→磁盘→PIDs，页面渲染 `4.17`、`96.00`、`67.80`、`3.37`
+- 本机假 cgroup 实例（`LIGHTPANEL_CGROUP_ROOT`/`LIGHTPANEL_PROC_ROOT` 指向 fixture）复核：容器 4 卡与主机 4 卡同名同序，`PIDs=92` 未被补零
+
 ## [v1.3.2-alt.9] - 2026-12-13
 
 **上游基线**：`v1.3.2` = `4135bab`

@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -30,9 +31,9 @@ type ContainerStats struct {
 	MemLimitBytes  uint64  `json:"mem_limit_bytes"`
 	MemUsedBytes   uint64  `json:"mem_used_bytes"`
 	MemPeakBytes   uint64  `json:"mem_peak_bytes"`
-	MemUsedPercent int     `json:"mem_used_percent"`
+	MemUsedPercent float64 `json:"mem_used_percent"`
 	CPULimitCores  float64 `json:"cpu_limit_cores"`
-	CPUUsedPercent int     `json:"cpu_used_percent"`
+	CPUUsedPercent float64 `json:"cpu_used_percent"`
 	PidsLimit      int64   `json:"pids_limit"`
 	PidsCurrent    int64   `json:"pids_current"`
 	SwapLimitBytes uint64  `json:"swap_limit_bytes"`
@@ -43,10 +44,10 @@ type ContainerStats struct {
 	// 内存压力与换页受害程度（见 container_pressure.go）。
 	// 目标环境是受限沙盒，Swap 无上限、占比算不出来，这两项才是有效观测点。
 	// PSI 缺失时 PressureSomePercent 为 pressureUnknown，界面显示占位符。
-	PressureSomePercent int    `json:"pressure_some_percent"`
-	PressureFullPercent int    `json:"pressure_full_percent"`
-	OOMKillCount        int64  `json:"oom_kill_count"`
-	RefaultAnonCount    uint64 `json:"workingset_refault_anon"`
+	PressureSomePercent float64 `json:"pressure_some_percent"`
+	PressureFullPercent float64 `json:"pressure_full_percent"`
+	OOMKillCount        int64   `json:"oom_kill_count"`
+	RefaultAnonCount    uint64  `json:"workingset_refault_anon"`
 	// LimitSource 标明限额来源：env（启动方注入）/ cgroup（内核探测）/ 空（未取得）。
 	// 探测不可信或读不到时一律回落注入，面板据此在界面上标注口径。
 	LimitSource string `json:"limit_source"`
@@ -55,11 +56,12 @@ type ContainerStats struct {
 	SourceNote string `json:"source_note"`
 	// DiskUsedPercent 为磁盘占比，口径随降级档位变化（注入配额 / 整盘 / 面板数据）。
 	// -1 表示无法计算：既无注入配额，statfs 也不可信，界面显示占位符而不是 0%。
-	DiskUsedPercent int    `json:"disk_used_percent"`
-	DiskNoteText    string `json:"disk_note_text"`
+	DiskUsedPercent float64 `json:"disk_used_percent"`
+	DiskNoteText    string  `json:"disk_note_text"`
 }
 
-var containerCPUPercent atomic.Int32
+// containerCPUPercent 存 math.Float64bits：两位小数需要保留采样值的小数部分。
+var containerCPUPercent atomic.Uint64
 
 // startContainerCPUSampler 用 cgroup 的 CPU 累计时间做差分，估算本容器占用。
 //
@@ -83,7 +85,7 @@ func startContainerCPUSampler() {
 				if percent > 100 {
 					percent = 100
 				}
-				containerCPUPercent.Store(int32(percent))
+				containerCPUPercent.Store(math.Float64bits(roundPercent(percent)))
 			}
 			previous, previousOK, previousAt = current, currentOK, now
 		}
@@ -220,7 +222,7 @@ func shortID(id string) string {
 // 只认内存会让配额、上限明明读得到、整块容器视图却不显示。
 func collectContainerStats() ContainerStats {
 	stats := ContainerStats{
-		CPUUsedPercent: int(containerCPUPercent.Load()),
+		CPUUsedPercent: math.Float64frombits(containerCPUPercent.Load()),
 		// 压力占比先置为未知：hostLeak 或读不到 PSI 时保持该值，界面渲染占位符。
 		PressureSomePercent: pressureUnknown,
 		PressureFullPercent: pressureUnknown,
@@ -305,11 +307,11 @@ func collectContainerStats() ContainerStats {
 	}
 
 	if stats.MemLimitBytes > 0 {
-		percent := int(float64(stats.MemUsedBytes) / float64(stats.MemLimitBytes) * 100)
+		percent := float64(stats.MemUsedBytes) / float64(stats.MemLimitBytes) * 100
 		if percent > 100 {
 			percent = 100
 		}
-		stats.MemUsedPercent = percent
+		stats.MemUsedPercent = roundPercent(percent)
 	}
 
 	stats.Detected = stats.MemLimitBytes > 0 ||
@@ -332,8 +334,8 @@ type containerView struct {
 	Detected        bool
 	ID              string
 	OS              string
-	MemPercent      int
-	CPUPercent      int
+	MemPercent      float64
+	CPUPercent      float64
 	MemUsedText     string
 	MemLimitText    string
 	MemPeakText     string
@@ -344,9 +346,9 @@ type containerView struct {
 	SwapLimitText   string
 	SwapPeakText    string
 	DiskNoteText    string
-	DiskUsedPercent int
-	// PressurePercent 为 PSI some avg10 整数百分比，pressureUnknown(-1) 表示不可用。
-	PressurePercent  int
+	DiskUsedPercent float64
+	// PressurePercent 为 PSI some avg10 百分比（两位小数），pressureUnknown(-1) 表示不可用。
+	PressurePercent  float64
 	PressureNoteText string
 	// SourceNote 标注限额来源，仅在来自启动参数注入时非空——
 	// 探测值不标注，避免界面上多一行无信息量的说明。

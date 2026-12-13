@@ -24,27 +24,27 @@ import (
 
 // pressureUnknown 表示压力占比不可计算（PSI 缺失或数值非法）。
 // 与 diskPercentUnknown 同为「不可计算」哨兵，语义各自独立、不互相借用。
-const pressureUnknown = -1
+// 用 -1.0 而非 0：0% 会被读成「完全没有压力」，比不显示更误导。
+const pressureUnknown = -1.0
 
 // memoryPressure 是一次内存压力采样的结果。
 type memoryPressure struct {
-	somePercent int    // -1 表示不可用
-	fullPercent int    // -1 表示不可用
-	oomKills    int64  // memory.events 的 oom_kill
-	refaultAnon uint64 // memory.stat 的 workingset_refault_anon
+	somePercent float64 // -1 表示不可用
+	fullPercent float64 // -1 表示不可用
+	oomKills    int64   // memory.events 的 oom_kill
+	refaultAnon uint64  // memory.stat 的 workingset_refault_anon
 }
 
-// clampPercent 把 PSI 的 avg10（0-100 的浮点百分比）四舍五入成整数。
-// 负值与 NaN 视为不可用：NaN 参与取整是未定义行为，必须先拦掉。
-func clampPercent(value float64) int {
-	if math.IsNaN(value) || value < 0 {
+// clampPercent 把 PSI 的 avg10（0-100 的浮点百分比）收敛到两位小数。
+// 负值与 NaN 视为不可用：NaN 参与四舍五入没有意义，必须先拦掉。
+func clampPercent(value float64) float64 {
+	if math.IsNaN(value) || math.IsInf(value, 0) || value < 0 {
 		return pressureUnknown
 	}
-	percent := int(value + 0.5)
-	if percent > 100 {
+	if value > 100 {
 		return 100
 	}
-	return percent
+	return roundPercent(value)
 }
 
 // parsePressure 解析 memory.pressure 的 some / full 两行，取 avg10。
@@ -52,14 +52,14 @@ func clampPercent(value float64) int {
 // 行格式：some avg10=0.00 avg60=0.00 avg300=0.00 total=139527
 // avg10 是「最近 10 秒内因内存停滞的时间占比」，与相邻卡片的百分比语义一致；
 // total 是累计微秒，缺起点时无法判读，因此不使用。
-func parsePressure(text string) (somePercent, fullPercent int) {
+func parsePressure(text string) (somePercent, fullPercent float64) {
 	somePercent, fullPercent = pressureUnknown, pressureUnknown
 	for _, line := range strings.Split(text, "\n") {
 		fields := strings.Fields(line)
 		if len(fields) < 2 {
 			continue
 		}
-		var target *int
+		var target *float64
 		switch fields[0] {
 		case "some":
 			target = &somePercent
@@ -118,9 +118,9 @@ func pressureNote(stats ContainerStats) string {
 	if stats.PressureSomePercent == pressureUnknown {
 		return "内核未提供 PSI"
 	}
-	full := 0
+	full := 0.0
 	if stats.PressureFullPercent > 0 {
 		full = stats.PressureFullPercent
 	}
-	return "full " + strconv.Itoa(full) + "% · OOM " + strconv.FormatInt(stats.OOMKillCount, 10) + " 次"
+	return "full " + formatPercent(full) + "% · OOM " + strconv.FormatInt(stats.OOMKillCount, 10) + " 次"
 }

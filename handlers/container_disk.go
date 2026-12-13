@@ -108,16 +108,16 @@ func walkDirSize(root string) int64 {
 
 // diskPercentUnknown 表示磁盘占比无法计算：既没有注入配额，statfs 又不可信。
 // 用 -1 而不是 0，避免界面把「不知道」显示成「0%」——后者会被读成「几乎没占用」。
-const diskPercentUnknown = -1
+const diskPercentUnknown = -1.0
 
 // diskView 是模板与接口共用的磁盘字段派生。
 //
 // 返回的 noteText 与内存卡的「已用 / 限额」同构，占用率则由 percent 单独给出，
 // 使磁盘卡与内存、CPU 卡的视觉结构完全一致（大字百分比 + 小字用量对照）。
 // percent 为 diskPercentUnknown 时表示无法计算，调用方应显示占位符而非 0。
-func diskView(quotaBytes uint64, dataBytes int64) (noteText string, percent int) {
+func diskView(quotaBytes uint64, dataBytes int64) (noteText string, percent float64) {
 	if quotaBytes > 0 {
-		percent = int(float64(dataBytes) / float64(quotaBytes) * 100)
+		percent = roundPercent(float64(dataBytes) / float64(quotaBytes) * 100)
 		if percent > 100 {
 			percent = 100
 		}
@@ -127,7 +127,7 @@ func diskView(quotaBytes uint64, dataBytes int64) (noteText string, percent int)
 
 	// 未注入配额：只有独立数据卷的 statfs 才可信，否则退回「只报自身占用」。
 	if total, used, fstype, ok := diskUsageProbe(config.DataDir); ok && diskFSTrusted(fstype) {
-		percent = int(float64(used) / float64(total) * 100)
+		percent = roundPercent(float64(used) / float64(total) * 100)
 		if percent > 100 {
 			percent = 100
 		}

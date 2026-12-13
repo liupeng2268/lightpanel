@@ -30,12 +30,12 @@ func apiOverview(w http.ResponseWriter, r *http.Request) {
 		checkAppStatus(&app)
 		states[name] = state{app.Status, app.PID}
 	}
-	memory, diskPercent := 0, 0
+	memory, diskPercent := 0.0, 0.0
 	if value, err := mem.VirtualMemory(); err == nil {
-		memory = int(value.UsedPercent)
+		memory = roundPercent(value.UsedPercent)
 	}
 	if value, err := disk.Usage(config.DataDir); err == nil {
-		diskPercent = int(value.UsedPercent)
+		diskPercent = roundPercent(value.UsedPercent)
 	}
 	pids, _ := process.Pids()
 	w.Header().Set("Content-Type", "application/json")

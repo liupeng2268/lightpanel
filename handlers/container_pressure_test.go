@@ -10,24 +10,28 @@ import (
 // 以及 avg10 取整的边界（0.4 与 0.5）。
 
 func TestClampPercent(t *testing.T) {
+	// 两位小数是展示精度而非准确度：0.4% 这类小值不再被取整成 0，
+	// 但超过 100 仍要封顶，NaN 与 Inf 仍要视为不可用。
 	cases := []struct {
 		name  string
 		value float64
-		want  int
+		want  float64
 	}{
 		{"负值视为不可用", -0.01, pressureUnknown},
 		{"零值有效", 0, 0},
-		{"不足半个百分点向下取整", 0.4, 0},
-		{"半个百分点向上取整", 0.5, 1},
-		{"接近满值", 99.9, 100},
+		{"不足一个百分点保留小数", 0.4, 0.4},
+		{"半百分点保留小数", 0.5, 0.5},
+		{"超过两位小数四舍五入", 7.777, 7.78},
+		{"接近满值", 99.9, 99.9},
 		{"满值", 100, 100},
 		{"超界封顶", 101.7, 100},
 		{"NaN 视为不可用", math.NaN(), pressureUnknown},
+		{"Inf 视为不可用", math.Inf(1), pressureUnknown},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := clampPercent(tc.value); got != tc.want {
-				t.Fatalf("clampPercent(%v) = %d，期望 %d", tc.value, got, tc.want)
+				t.Fatalf("clampPercent(%v) = %v，期望 %v", tc.value, got, tc.want)
 			}
 		})
 	}
@@ -37,24 +41,24 @@ func TestParsePressure(t *testing.T) {
 	// 沙盒实测内容：停滞几乎为零，total 为累计微秒。
 	sandbox := "some avg10=0.00 avg60=0.00 avg300=0.00 total=139527\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=134050\n"
 	if some, full := parsePressure(sandbox); some != 0 || full != 0 {
-		t.Fatalf("实测内容解析 = (%d, %d)，期望 (0, 0)", some, full)
+		t.Fatalf("实测内容解析 = (%v, %v)，期望 (0, 0)", some, full)
 	}
 
 	// 有压力时 some 与 full 可能不同：full 全部任务停滞才计数，通常更小。
 	loaded := "some avg10=12.40 avg60=8.00 avg300=3.10 total=900000\nfull avg10=4.60 avg60=2.00 avg300=0.80 total=300000\n"
-	if some, full := parsePressure(loaded); some != 12 || full != 5 {
-		t.Fatalf("有压力时解析 = (%d, %d)，期望 (12, 5)", some, full)
+	if some, full := parsePressure(loaded); some != 12.4 || full != 4.6 {
+		t.Fatalf("有压力时解析 = (%v, %v)，期望 (12.4, 4.6)", some, full)
 	}
 
 	// 只有 some 行（部分内核不输出 full）：full 保持未知。
 	if some, full := parsePressure("some avg10=7.00 avg60=0.00 avg300=0.00 total=1\n"); some != 7 || full != pressureUnknown {
-		t.Fatalf("仅 some 行时 = (%d, %d)，期望 (7, -1)", some, full)
+		t.Fatalf("仅 some 行时 = (%v, %v)，期望 (7, -1)", some, full)
 	}
 
 	// 空内容、乱码、缺 avg10：一律未知，不能当成 0。
 	for _, text := range []string{"", "   ", "garbage", "some total=100\n", "some avg10=abc\n"} {
 		if some, full := parsePressure(text); some != pressureUnknown || full != pressureUnknown {
-			t.Fatalf("parsePressure(%q) = (%d, %d)，期望均为未知", text, some, full)
+			t.Fatalf("parsePressure(%q) = (%v, %v)，期望均为未知", text, some, full)
 		}
 	}
 }
@@ -86,8 +90,8 @@ func TestCollectMemoryPressureFromFiles(t *testing.T) {
 	writeCgroupFile(t, root, "memory.stat", "anon 1024\nworkingset_refault_anon 88\npgmajfault 12\n")
 
 	pressure := collectMemoryPressure(root)
-	if pressure.somePercent != 3 || pressure.fullPercent != 1 {
-		t.Fatalf("PSI 百分比 = (%d, %d)，期望 (3, 1)", pressure.somePercent, pressure.fullPercent)
+	if pressure.somePercent != 2.6 || pressure.fullPercent != 1.2 {
+		t.Fatalf("PSI 百分比 = (%v, %v)，期望 (2.6, 1.2)", pressure.somePercent, pressure.fullPercent)
 	}
 	if pressure.oomKills != 2 {
 		t.Fatalf("OOM 次数 = %d，期望 2", pressure.oomKills)
@@ -99,7 +103,7 @@ func TestCollectMemoryPressureFromFiles(t *testing.T) {
 	// 空目录（C 类沙盒完全不挂 cgroup）：必须全部落到未知，而不是零值。
 	empty := collectMemoryPressure(t.TempDir())
 	if empty.somePercent != pressureUnknown || empty.fullPercent != pressureUnknown {
-		t.Fatalf("缺失 PSI 时应为未知，得到 (%d, %d)", empty.somePercent, empty.fullPercent)
+		t.Fatalf("缺失 PSI 时应为未知，得到 (%v, %v)", empty.somePercent, empty.fullPercent)
 	}
 	if empty.oomKills != 0 || empty.refaultAnon != 0 {
 		t.Fatalf("缺失文件时计数应为 0，得到 %d / %d", empty.oomKills, empty.refaultAnon)
@@ -111,12 +115,12 @@ func TestPressureNote(t *testing.T) {
 		t.Fatalf("PSI 缺失时说明 = %q，期望明确写出原因", got)
 	}
 	got := pressureNote(ContainerStats{PressureSomePercent: 12, PressureFullPercent: 4, OOMKillCount: 3})
-	if got != "full 4% · OOM 3 次" {
-		t.Fatalf("说明 = %q，期望 full 4%% · OOM 3 次", got)
+	if got != "full 4.00% · OOM 3 次" {
+		t.Fatalf("说明 = %q，期望 full 4.00%% · OOM 3 次", got)
 	}
 	// full 未知（部分内核只输出 some）时按 0 展示，不能显示 -1%。
 	got = pressureNote(ContainerStats{PressureSomePercent: 5, PressureFullPercent: pressureUnknown})
-	if got != "full 0% · OOM 0 次" {
+	if got != "full 0.00% · OOM 0 次" {
 		t.Fatalf("full 未知时说明 = %q", got)
 	}
 }
@@ -135,7 +139,7 @@ func TestCollectMemoryPressureSkippedOnHostLeak(t *testing.T) {
 
 	stats := collectContainerStats()
 	if stats.PressureSomePercent != pressureUnknown {
-		t.Fatalf("读到宿主 cgroup 时压力占比应为未知，得到 %d", stats.PressureSomePercent)
+		t.Fatalf("读到宿主 cgroup 时压力占比应为未知，得到 %v", stats.PressureSomePercent)
 	}
 	if stats.OOMKillCount != 0 {
 		t.Fatalf("读到宿主 cgroup 时 OOM 次数应丢弃，得到 %d", stats.OOMKillCount)
