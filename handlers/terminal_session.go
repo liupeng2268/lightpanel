@@ -68,6 +68,10 @@ type terminalSession struct {
 }
 
 func newTerminalSession(conn *websocket.Conn, cfg models.TerminalConfig) *terminalSession {
+	// 限制单帧读入上限：gorilla 会把整帧读进内存才返回，不设上限时
+	// 认证用户发一个超大帧即可撑爆进程内存（OOM）。超限时 ReadMessage
+	// 返回错误且连接不可再用（ErrReadLimit），pumpWSToPTY 走 err 路径断开。
+	conn.SetReadLimit(4096)
 	return &terminalSession{conn: conn, cfg: cfg}
 }
 
@@ -75,7 +79,7 @@ func newTerminalSession(conn *websocket.Conn, cfg models.TerminalConfig) *termin
 func (s *terminalSession) run() {
 	shell := pickShell()
 	cmd := exec.Command(shell)
-	cmd.Env = os.Environ()
+	cmd.Env = append(os.Environ(), "TERM=xterm-256color")
 
 	ptmx, err := pty.Start(cmd)
 	if err != nil {
@@ -95,6 +99,11 @@ func (s *terminalSession) run() {
 	done := make(chan struct{})
 	go func() { s.pumpPTYToWS(ptmx); close(done) }()
 	s.pumpWSToPTY(ptmx, done)
+	// PTY 侧结束（如用户输入 exit）时，WS 读侧可能仍阻塞在 ReadMessage，
+	// 空闲 deadline 长达 600s，期间会话槽一直被占用。这里主动关 conn：
+	// gorilla 的 Close 幂等，且能让并发中的 ReadMessage 立即返回错误，
+	// pumpWSToPTY 随之返回，run 结束后由 terminalWS 的 defer 归还槽位。
+	_ = s.conn.Close()
 }
 
 // pumpPTYToWS 读 PTY 输出写回 WS。
@@ -110,7 +119,9 @@ func (s *terminalSession) pumpPTYToWS(ptmx *os.File) {
 		n, err := ptmx.Read(buf)
 		if n > 0 {
 			_ = s.conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
-			if werr := s.conn.WriteMessage(websocket.TextMessage, buf[:n]); werr != nil {
+			// PTY 输出可能含非法 UTF-8（控制字节/转义序列），用二进制帧
+			// 避免 gorilla 按 TextMessage 校验把字节替换成 U+FFFD。
+			if werr := s.conn.WriteMessage(websocket.BinaryMessage, buf[:n]); werr != nil {
 				return
 			}
 		}
@@ -138,8 +149,10 @@ func (s *terminalSession) pumpWSToPTY(ptmx *os.File, done <-chan struct{}) {
 		_ = s.conn.SetReadDeadline(time.Now().Add(idle))
 		_, msg, err := s.conn.ReadMessage()
 		if err != nil {
-			return // 含读超时：空闲即断开
+			return // 含读超时与超帧上限（SetReadLimit 后连接不可再用）
 		}
+		// SetReadLimit(4096) 已在 newTerminalSession 设置，超限帧读侧即报错断开；
+		// 此检查仅作纵深防御。
 		if len(msg) > 4096 {
 			continue
 		}
