@@ -2,6 +2,29 @@
 
 版本格式遵循 `docs/项目规范.md` 条款 C2：`v<上游基线>-alt.<N>`。每个版本段与 git tag 一一对应（F4）。
 
+## [v1.3.2-alt.12] - 2026-12-13
+
+**上游基线**：`v1.3.2` = `4135bab`
+
+### 变更
+
+- **修复自启状态不回写**：`autoStartApps()` 拉起或认领应用后只改内存里的副本，从不写回 `apps.json`。后果是磁盘配置长期停在 `status="已停止" / pid=0`，而界面因为每次请求都重新认领才显示「运行中」——同一份状态两个真相。
+  - 最典型的触发路径是**只认领不拉起**：外部进程（watchdog / setsid 拉起）已存活，`launchApp` 走 `checkAppStatus` 认领成功、回填 PID，却返回 `false`，旧代码连日志都不打，配置更不会动。
+  - 回写条件取「认领或拉起成功（`PID > 0`）」或「自动探测出启动命令（`Cmd` 变化）」，两者都不成立时不写盘，避免无意义重写与 mtime 抖动。写法与同文件崩溃重启协程一致（该路径原本就有回写）。
+- **删除失效模板常量**：`handlers/tpl_*.go` 中 13 个 `htmlXxx` 字符串常量（`htmlApps`、`htmlIndex`、`htmlSystem`、`htmlStore` 等，共 8 个文件约 105 KB）在 `tpl_` 之外引用数为 0，实际渲染走 `embed.ParseFS("web/templates/*.html")`。保留 `tpl_helpers.go`——其中的 `sidebarHTML` / `topbarHTML` 被 11 处真实 handler 调用。
+
+### 说明
+
+- **为什么现在删**：这批常量与真实模板同名同用途但不生效，README 里曾据此写出「改 UI 只需改 `templates.go`」的错误指引（已在 `bf6b605` 修正）。留着会持续制造同类误判，删除后 `handlers/` 只剩一条模板路径。
+- **`Status` / `PID` 会写进配置是有意的**：重启时 `checkAppStatus` 会重新判定并覆盖，不会因为读到旧的 `运行中` 就跳过检查。
+
+### 验证
+
+- `go vet ./...` 干净；`go test ./...` 全通过（`handlers` 29.2s）。
+- 新增 `handlers/autostart_test.go` 4 例：认领后写回 PID 与 `pid.pid`、`AutoStart=false` 不被认领且配置字节不变、启动失败不重写配置、多应用只回写变化项。
+- **反向验证**：临时回退 `autoStartApps` 为旧实现，两个写回用例立即失败并报 `apps.json 未回写认领到的 PID：want 32496, got 0`；恢复后通过，确认用例不是空转。
+- 删除死代码后 `go build ./...` / `go vet ./...` / `go test ./...` 全部通过，证明无隐藏引用。
+
 ## [v1.3.2-alt.11] - 2026-12-13
 
 **上游基线**：`v1.3.2` = `4135bab`
