@@ -1,10 +1,10 @@
-> **本地自维护分支 v1.3.2-alt.10**（基于上游 `v1.3.2` = `4135bab`）：开工前先读 [AGENTS.md](AGENTS.md) 与 [docs/项目规范.md](docs/项目规范.md)。版本变更见 [CHANGELOG.md](CHANGELOG.md)，历史加固说明见 [HARDENING.md](HARDENING.md)，界面重构说明见 [REFACTOR.md](REFACTOR.md)。**构建只走 `scripts/build.sh <ver>`，部署只走 `scripts/deploy.sh`**；本地改动未提交上游，下方"上游原版"命令不会取得本分支的改动。
+> **本地自维护分支 v1.3.2-alt.11**（基于上游 `v1.3.2` = `4135bab`）：开工前先读 [AGENTS.md](AGENTS.md) 与 [docs/项目规范.md](docs/项目规范.md)。版本变更见 [CHANGELOG.md](CHANGELOG.md)，历史加固说明见 [HARDENING.md](HARDENING.md)，界面重构说明见 [REFACTOR.md](REFACTOR.md)。**构建只走 `scripts/build.sh <ver>`，部署只走 `scripts/deploy.sh`**；本地改动未提交上游，下方"上游原版"命令不会取得本分支的改动。
 
 <p align="center">
   <h1 align="center">🚀 朱雀面板 LightPanel</h1>
   <p align="center">一个极简的 Linux 服务器自部署二进制项目管理面板 | 单二进制 · 零依赖 · 无Docker</p>
   <p align="center">
-    <img src="https://img.shields.io/badge/version-v1.3.2--alt.10-blue.svg" alt="Version">
+    <img src="https://img.shields.io/badge/version-v1.3.2--alt.11-blue.svg" alt="Version">
     <img src="https://img.shields.io/badge/Go-1.25+-00ADD8.svg?logo=go" alt="Go">
     <img src="https://img.shields.io/badge/License-unspecified-lightgrey.svg" alt="License: 未声明">
     <img src="https://img.shields.io/badge/Platform-Linux%2FARM%2FOpenWrt-00ADD8.svg?logo=linux" alt="Platform">
@@ -73,6 +73,8 @@ LightPanel 朱雀面板彻底解决这个痛点：
 | 压力 | — | `memory.pressure` 的 `some avg10`，附 `full` 与 `oom_kill` |
 
 - cgroup v2 没有磁盘空间控制器，容器内 `statfs` 指向宿主 overlay / tmpfs 聚合视图，因此磁盘**配额**必须由部署侧注入，容器内只统计 `/opt/lightpanel/data` 的用量。
+- 容器内存卡除占比外还列出构成（`memory.stat` 的 `anon` / `file` / `kernel`）：`anon` 才是进程占用，`file` 是可按需回收的页缓存，`memory.current` 的绝对值不等于进程吃了这么多。
+- 进程表的内存列用 RSS 绝对值 + 占容器限额比例，并按内存降序；归属于 `面板` / `应用` / `系统` 三类，避免把平台进程算到面板头上。
 - 占比无法计算时显示 `—` 而不是 `0%`——0% 会被读成"几乎没占用"。
 - 内核未提供 PSI（< 4.20 或未启用 `CONFIG_PSI`）时，内存压力显示 `—` 并注明原因。
 - 判定"读到宿主自身 cgroup"的依据：`memory.max` 与 `MemTotal` 相差 ≤10%，此时限额 / 用量 / PIDs 整体丢弃。
@@ -101,11 +103,11 @@ git clone -b mybase https://github.com/liupeng2268/lightpanel.git
 cd lightpanel
 
 # 构建：vet → test → 交叉编译 → 可复现打包 → sha256（规范 C4/C5 的唯一产物出口）
-bash scripts/build.sh v1.3.2-alt.10            # 默认 linux/amd64
-bash scripts/build.sh v1.3.2-alt.10 linux arm64
+bash scripts/build.sh v1.3.2-alt.11            # 默认 linux/amd64
+bash scripts/build.sh v1.3.2-alt.11 linux arm64
 
 # 部署：双向 sha256 + 自动备份 + 失败回滚 + /health 版本探活
-bash scripts/deploy.sh <host> <port> dist/lightpanel-v1.3.2-alt.10-linux-amd64.tar.gz
+bash scripts/deploy.sh <host> <port> dist/lightpanel-v1.3.2-alt.11-linux-amd64.tar.gz
 ```
 
 > 不要手工 `go build` 发布：版本号只由 `-ldflags` 注入，手工编译会显示源码里的陈旧常量 `v1.3.1-hardened`（规范 C1）。

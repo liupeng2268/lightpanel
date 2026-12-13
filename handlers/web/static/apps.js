@@ -52,6 +52,8 @@
   document.querySelectorAll('[data-ctr-meter]').forEach(el=>{const value=ctr[el.dataset.ctrMeter];if(typeof value==='number'&&value>=0)el.style.width=Math.max(0,Math.min(100,value))+'%';});
   const put=(key,text)=>{document.querySelectorAll('[data-ctr-text='+key+']').forEach(el=>el.textContent=text);};
   put('mem_pair',bytesText(ctr.mem_used_bytes)+' / '+(ctr.mem_limit_bytes>0?bytesText(ctr.mem_limit_bytes):'不限'));
+  // 内存构成文案由 Go 侧生成（mem_split_note），前端只赋值，避免两处措辞漂移。
+  if(ctr.mem_split_note)put('mem_split',ctr.mem_split_note);
   put('cores','配额 '+(ctr.cpu_limit_cores>0?ctr.cpu_limit_cores.toFixed(2)+' 核':'不限'));
   put('pids_limit','上限 '+(ctr.pids_limit>0?ctr.pids_limit:'不限'));
   put('pressure_note',ctr.pressure_some_percent>=0?('full '+fixed(Math.max(0,ctr.pressure_full_percent||0))+'% · OOM '+(ctr.oom_kill_count||0)+' 次'):'内核未提供 PSI');

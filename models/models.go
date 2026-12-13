@@ -68,6 +68,13 @@ type ProcInfo struct {
 	Name string
 	Cpu  float64
 	Mem  float64
+	// RssBytes 是常驻内存绝对值；Cpu/Mem 是百分比。
+	// Mem 的分母是容器内存限额（容器视图口径），-1 表示算不出。
+	// 之前用 gopsutil 的 MemoryPercent() 会拿宿主机 MemTotal 当分母，
+	// 容器里最大进程也只显示 0.04%，等于没有信息量。
+	RssBytes uint64
+	MemText  string
+	Owner    string
 }
 
 type DownloadTask struct {

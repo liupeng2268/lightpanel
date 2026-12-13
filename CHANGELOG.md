@@ -2,6 +2,32 @@
 
 版本格式遵循 `docs/项目规范.md` 条款 C2：`v<上游基线>-alt.<N>`。每个版本段与 git tag 一一对应（F4）。
 
+## [v1.3.2-alt.11] - 2026-12-13
+
+**上游基线**：`v1.3.2` = `4135bab`
+
+### 变更
+
+- **容器内存显示构成**：`memory.current` 是「匿名内存 + 页缓存 + 内核对象」之和，只报总量会被读成"进程吃了 301 MB"。新增 `memory.stat` 采集（`anon` / `file` / `kernel`），在内存卡下补一行「进程 50.9 MB · 缓存 225.5 MB · 内核 12.2 MB」。
+  - `ContainerStats` 新增 `mem_anon_bytes`、`mem_file_bytes`、`mem_kernel_bytes`，以及派生文案 `mem_split_note`（沿用磁盘说明行的做法：文案只在 Go 生成一次，模板与 5 秒轮询共用）。
+  - 新增 `parseMemoryBreakdown`：三项任一缺失即判为不可用，不显示半截构成——`anon_thp` 与 `anon` 前缀相同，必须精确匹配键名，否则会把透明大页当成匿名内存。
+  - `buildContainerView` 拆出 `containerViewFromStats`：同一请求内采集只跑一次（含磁盘 `WalkDir`），渲染逻辑可单独测试。
+- **进程表内存列改口径**：原用 gopsutil 的 `MemoryPercent()`，分母是 `/proc/meminfo` 的 `MemTotal`——容器里那是宿主机总量（沙盒 187.8 GiB），最大的 `openlist`（73.6 MiB）也只显示 `0.04%`。改为 RSS 绝对值 + 占**容器限额**比例：`73.6 MB（1.67%）`；无容器限额时只显示绝对值，不退回宿主分母。
+- **进程表按内存降序**：回答"谁在占内存"时先看最大的。此前按 gopsutil 返回顺序，找内存大户要自己扫。
+- **进程归属列**：`procOwner` 沿 `Ppid` 向上追溯，标注 `面板`（自身进程）/ `应用`（面板的子进程树）/ `系统`（平台与其它）；向上追溯设 16 层上限并拦自指，避免父子关系异常时死循环。
+
+### 说明
+
+- **占比分母的选择是有意的**：容器视图所有内存占比都以 `memory.max` 为分母，与主机视图的 `MemTotal` 分开。两者混用会得出"都只占 0.0x%"这类没有判读价值的数字（alt.10 之前 CPU 也有同类问题）。
+- **页缓存不是泄漏**：`file` 段由内核按需回收，容器压内存时先掉这部分；判断是否真的吃紧看 `memory.pressure` 与 `memory.events.oom_kill`，不是看 `memory.current` 的绝对值。
+- **RSS 之和大于 anon 不是矛盾**：RSS 把已映射的文件页算进各自进程，同一份缓存会被多个进程重复计数。
+
+### 验证
+
+- `go vet ./...` 干净；`go test ./...` 全通过，新增 `container_breakdown_test.go` 9 例（构成解析 6 例含 `anon_thp` 误配与多列行、文案格式、归属判定 6 例含自指环）。
+- 本机假 cgroup fixture 渲染核对：`mem_split_note = 进程 50.9 MB · 缓存 225.5 MB · 内核 12.2 MB`，进程表按 RSS 降序且带归属列。
+- 沙盒部署 `v1.3.2-alt.11`，`/health` 版本校验通过。
+
 ## [v1.3.2-alt.10] - 2026-12-13
 
 **上游基线**：`v1.3.2` = `4135bab`

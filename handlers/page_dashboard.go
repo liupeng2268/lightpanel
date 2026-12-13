@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -211,10 +212,42 @@ func indexPage(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// procOwner 标注进程归属：面板自身 / 面板托管的子进程（应用）/ 其余（系统）。
+// 内存归因必须能分清「面板自己的」与「平台或托管应用的」，
+// 否则用户会把别的进程的内存算到面板头上。
+func procOwner(pid, self int32, parent map[int32]int32) string {
+	if pid == self {
+		return "面板"
+	}
+	cur := pid
+	for depth := 0; depth < 16; depth++ {
+		pp, ok := parent[cur]
+		if !ok || pp <= 0 || pp == cur {
+			break
+		}
+		if pp == self {
+			return "应用"
+		}
+		cur = pp
+	}
+	return "系统"
+}
+
 func systemPage(w http.ResponseWriter, r *http.Request) {
-	var list []models.ProcInfo
+	// 内存列的口径：常驻内存绝对值 + 占容器限额的比例。
+	// 必须用 cgroup 限额当分母，用宿主机 MemTotal 算出来的是 0.0x%，没有判读价值。
+	ctrStats := collectContainerStats()
+
 	ps, _ := process.Processes()
-	pidSet := make(map[int32]bool)
+	parent := make(map[int32]int32, len(ps))
+	for _, p := range ps {
+		if ppid, err := p.Ppid(); err == nil {
+			parent[p.Pid] = ppid
+		}
+	}
+	self := int32(os.Getpid())
+	var list []models.ProcInfo
+	pidSet := make(map[int32]bool, len(ps))
 	for _, p := range ps {
 		if pidSet[p.Pid] {
 			continue
@@ -222,9 +255,35 @@ func systemPage(w http.ResponseWriter, r *http.Request) {
 		pidSet[p.Pid] = true
 		n, _ := p.Name()
 		cpuVal, _ := p.CPUPercent()
-		memVal, _ := p.MemoryPercent()
-		list = append(list, models.ProcInfo{PID: p.Pid, Name: n, Cpu: cpuVal, Mem: float64(memVal)})
+		rss := uint64(0)
+		if info, err := p.MemoryInfo(); err == nil && info != nil {
+			rss = info.RSS
+		}
+		memPercent := -1.0
+		if ctrStats.MemLimitBytes > 0 {
+			memPercent = roundPercent(float64(rss) / float64(ctrStats.MemLimitBytes) * 100)
+		}
+		memText := formatSize(int64(rss))
+		if memPercent >= 0 {
+			memText += "（" + formatPercent(memPercent) + "%）"
+		}
+		list = append(list, models.ProcInfo{
+			PID:      p.Pid,
+			Name:     n,
+			Cpu:      cpuVal,
+			RssBytes: rss,
+			Mem:      memPercent,
+			MemText:  memText,
+			Owner:    procOwner(p.Pid, self, parent),
+		})
 	}
+	// 按 RSS 降序：回答「谁在占内存」时先看最大的，而不是按 PID 乱序扫。
+	sort.Slice(list, func(i, j int) bool {
+		if list[i].RssBytes == list[j].RssBytes {
+			return list[i].PID < list[j].PID
+		}
+		return list[i].RssBytes > list[j].RssBytes
+	})
 
 	cpuVal := getCpuPercent()
 	memInfo, _ := mem.VirtualMemory()
@@ -244,7 +303,7 @@ func systemPage(w http.ResponseWriter, r *http.Request) {
 		"Disk":    diskVal,
 		"ProcNum": len(list),
 		"Procs":   list,
-		"Ctr":     buildContainerView(),
+		"Ctr":     containerViewFromStats(ctrStats),
 		"Sidebar": template.HTML(sidebarHTML("/system")),
 		"Topbar":  template.HTML(topbarHTML("系统监控")),
 	})

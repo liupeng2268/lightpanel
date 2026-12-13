@@ -32,6 +32,14 @@ type ContainerStats struct {
 	MemUsedBytes   uint64  `json:"mem_used_bytes"`
 	MemPeakBytes   uint64  `json:"mem_peak_bytes"`
 	MemUsedPercent float64 `json:"mem_used_percent"`
+	// 内存构成：memory.current 是「匿名内存 + 页缓存 + 内核对象」之和。
+	// 只报总量会被读成「进程吃了 301 MB」，实际进程只占 anon，
+	// file 是内核替文件留的缓存、内存吃紧时自动回收，不是泄漏。
+	MemAnonBytes   uint64 `json:"mem_anon_bytes"`
+	MemFileBytes   uint64 `json:"mem_file_bytes"`
+	MemKernelBytes uint64 `json:"mem_kernel_bytes"`
+	// MemSplitNote 是派生好的「进程 / 缓存 / 内核」三段文案，前端轮询直接赋值。
+	MemSplitNote string `json:"mem_split_note"`
 	CPULimitCores  float64 `json:"cpu_limit_cores"`
 	CPUUsedPercent float64 `json:"cpu_used_percent"`
 	PidsLimit      int64   `json:"pids_limit"`
@@ -259,6 +267,15 @@ func collectContainerStats() ContainerStats {
 		)); ok {
 			stats.MemPeakBytes = peak
 		}
+		// 构成必须与 memory.current 同源同目录：hostLeak 时读到的会是宿主内存构成。
+		if raw, err := os.ReadFile(filepath.Join(dir, "memory.stat")); err == nil {
+			if breakdown := parseMemoryBreakdown(string(raw)); breakdown.ok {
+				stats.MemAnonBytes = breakdown.anon
+				stats.MemFileBytes = breakdown.file
+				stats.MemKernelBytes = breakdown.kernel
+				stats.MemSplitNote = memSplitNote(breakdown)
+			}
+		}
 		if limit, ok := readCgroupUint(firstExisting(
 			filepath.Join(dir, "pids.max"),
 			cgroupV1File([]string{"pids"}, "pids.max"),
@@ -339,6 +356,8 @@ type containerView struct {
 	MemUsedText     string
 	MemLimitText    string
 	MemPeakText     string
+	// MemSplitNote 说明「进程 / 缓存 / 内核」的构成；为空表示 cgroup 未提供 memory.stat。
+	MemSplitNote string
 	CPUCoresText    string
 	PidsUsed        int64
 	PidsLimitText   string
@@ -356,7 +375,12 @@ type containerView struct {
 }
 
 func buildContainerView() containerView {
-	stats := collectContainerStats()
+	return containerViewFromStats(collectContainerStats())
+}
+
+// containerViewFromStats 从已采集的统计构造视图：拆出来是为了让模板渲染逻辑可测，
+// 也避免采集（含磁盘 WalkDir）在同一个请求里跑两遍。
+func containerViewFromStats(stats ContainerStats) containerView {
 	view := containerView{
 		Detected:   stats.Detected,
 		ID:         stats.ID,
@@ -367,6 +391,7 @@ func buildContainerView() containerView {
 	}
 	view.MemUsedText = formatSize(int64(stats.MemUsedBytes))
 	view.MemPeakText = formatSize(int64(stats.MemPeakBytes))
+	view.MemSplitNote = stats.MemSplitNote
 	view.MemLimitText = "不限"
 	if stats.MemLimitBytes > 0 {
 		view.MemLimitText = formatSize(int64(stats.MemLimitBytes))
@@ -401,4 +426,36 @@ func apiContainer(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	_ = json.NewEncoder(w).Encode(collectContainerStats())
+}
+
+// memoryBreakdown 是 cgroup v2 memory.stat 的三段构成。
+// 判读要点：anon 才是进程真正占用的内存，file 是可回收的页缓存，
+// kernel 是内核对象（含 slab）。面板只报 memory.current 时，
+// 用户会把「301 MB」全部算到进程头上，因此需要把这三段分开说。
+type memoryBreakdown struct {
+	anon, file, kernel uint64
+	ok                 bool
+}
+
+// parseMemoryBreakdown 解析 memory.stat 的 anon / file / kernel 三项。
+// 任一缺失即判为不可用：只显示部分构成（甚至显示 0）比不显示更误导。
+func parseMemoryBreakdown(text string) memoryBreakdown {
+	anon, okAnon := parseKeyValueCount(text, "anon")
+	file, okFile := parseKeyValueCount(text, "file")
+	kernel, okKernel := parseKeyValueCount(text, "kernel")
+	if !okAnon || !okFile || !okKernel {
+		return memoryBreakdown{}
+	}
+	return memoryBreakdown{anon: anon, file: file, kernel: kernel, ok: true}
+}
+
+// memSplitNote 生成「进程 / 缓存 / 内核」文案。文案只在 Go 侧生成一次，
+// 模板与 5 秒轮询共用同一串，避免两处各写一份措辞后漂移。
+func memSplitNote(b memoryBreakdown) string {
+	if !b.ok {
+		return ""
+	}
+	return "进程 " + formatSize(int64(b.anon)) +
+		" · 缓存 " + formatSize(int64(b.file)) +
+		" · 内核 " + formatSize(int64(b.kernel))
 }
