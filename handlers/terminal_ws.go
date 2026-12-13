@@ -14,8 +14,9 @@ var terminalUpgrader = websocket.Upgrader{
 	ReadBufferSize:  1024,
 	WriteBufferSize: 1024,
 	// 同源面板内使用；WS 握手是 GET，不适用 CSRF 头，鉴权依赖
-	// lp_session cookie（SameSite=Lax）。不放开跨域场景下的子协议，
-	// CheckOrigin 放行由 cookie 鉴权兜底。
+	// lp_session cookie（SameSite=Strict）。不放开跨域场景下的子协议，
+	// CheckOrigin 放行由 cookie 鉴权兜底。Strict 阻止跨站请求携带 cookie，
+	// 因而跨站 WS 握手拿不到会话 cookie，天然阻断 CSWSH。
 	CheckOrigin: func(r *http.Request) bool { return true },
 }
 
@@ -64,15 +65,18 @@ func terminalWS(w http.ResponseWriter, r *http.Request) {
 	terminalSessions.current = conn
 	terminalSessions.Unlock()
 
+	// defer 释放：无论 run() 正常返回还是 panic，槽位都必须归还
+	defer func() {
+		terminalSessions.Lock()
+		if terminalSessions.current == conn {
+			terminalSessions.current = nil
+		}
+		terminalSessions.Unlock()
+		_ = conn.Close()
+	}()
+
 	session := newTerminalSession(conn, loadTerminalConfig())
 	session.run()
-
-	terminalSessions.Lock()
-	if terminalSessions.current == conn {
-		terminalSessions.current = nil
-	}
-	terminalSessions.Unlock()
-	_ = conn.Close()
 }
 
 // terminalSession 在 Task 4 实现 PTY 会话；这里是占位桩，保证本任务可编译。
