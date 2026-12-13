@@ -37,7 +37,8 @@ func settingPage(w http.ResponseWriter, r *http.Request) {
 		"BarkEnabled": barkCfg.Enabled,
 		"BarkDevice":  barkCfg.Device,
 		"BarkGroup":   barkCfg.Group,
-		"CustomPages": customPages,
+		"TerminalEnabled": loadTerminalConfig().Enabled,
+		"CustomPages":     customPages,
 		"Msg":         msg,
 		"Err":         errMsg,
 		"Sidebar":     template.HTML(sidebarHTML("/setting")),
@@ -154,6 +155,18 @@ func saveBark(w http.ResponseWriter, r *http.Request) {
 	cfg := BarkConfig{Enabled: enabled, Device: device, Group: group}
 	_ = WriteJSON(config.ConfigDir+"/bark.json", cfg)
 
+	http.Redirect(w, r, "/setting?ok=1", 302)
+}
+
+// saveTerminal 持久化内置终端开关；未勾选 enabled 视为关闭。
+func saveTerminal(w http.ResponseWriter, r *http.Request) {
+	_ = r.ParseForm()
+	cfg := loadTerminalConfig()
+	cfg.Enabled = r.Form.Get("enabled") == "1"
+	if err := saveTerminalConfig(cfg); err != nil {
+		http.Redirect(w, r, "/setting?err=terminal", 302)
+		return
+	}
 	http.Redirect(w, r, "/setting?ok=1", 302)
 }
 

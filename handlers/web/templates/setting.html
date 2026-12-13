@@ -78,6 +78,13 @@
 </form>
 </div>
 <div class="glass" style="padding:1rem;margin-top:0.8rem">
+<h3 style="font-size:0.9rem;font-weight:600;color:var(--text);margin-bottom:0.8rem"><i class="fa-solid fa-terminal" style="color:#f59e0b;margin-right:0.3rem"></i>内置终端</h3>
+<form action="/setting/save-terminal" method="post" style="display:grid;gap:0.5rem">
+<label class="check-label"><input type="checkbox" name="enabled" value="1"{{if .TerminalEnabled}} checked{{end}}><div class="check-box"><i class="fa-solid fa-check"></i></div><span style="color:var(--text2);font-size:0.78rem">启用内置终端（容器内任意命令执行能力，单会话，默认关闭）</span></label>
+<button class="btn btn-primary" style="width:100%"><i class="fa-solid fa-save"></i>保存终端设置</button>
+</form>
+</div>
+<div class="glass" style="padding:1rem;margin-top:0.8rem">
 <h3 style="font-size:0.9rem;font-weight:600;color:var(--text);margin-bottom:0.8rem"><i class="fa-solid fa-file-circle-plus" style="color:#f59e0b;margin-right:0.3rem"></i>自定义页面</h3>
 <form action="/setting/upload-page" method="post" enctype="multipart/form-data" style="display:grid;gap:0.5rem">
 <div style="display:flex;gap:0.3rem;align-items:center">

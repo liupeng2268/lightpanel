@@ -47,6 +47,10 @@ func SetupRoutes() {
 	mux.HandleFunc("/api/container", auth(apiContainer))
 	mux.HandleFunc("/api/system", auth(apiSystem))
 	mux.HandleFunc("/system", auth(systemPage))
+	// /terminal/ws 不包 auth()：auth 对未登录 302，WS 客户端无法跟随；
+	// terminalWS 内部自行鉴权并返回 401。
+	mux.HandleFunc("/terminal", auth(terminalPage))
+	mux.HandleFunc("/terminal/ws", terminalWS)
 	mux.HandleFunc("/store", auth(storePage))
 	mux.HandleFunc("/source", auth(sourcePage))
 	mux.HandleFunc("/source/add", authWithCSRF(addSource))
@@ -61,6 +65,7 @@ func SetupRoutes() {
 	mux.HandleFunc("/setting/save-bg", authWithCSRF(saveBg))
 	mux.HandleFunc("/setting/save-logo", authWithCSRF(saveLogo))
 	mux.HandleFunc("/setting/save-bark", authWithCSRF(saveBark))
+	mux.HandleFunc("/setting/save-terminal", authWithCSRF(saveTerminal))
 	mux.HandleFunc("/setting/backup", authWithCSRF(backupData))
 	mux.HandleFunc("/setting/restore", authWithCSRF(restoreData))
 	mux.HandleFunc("/setting/upload-page", authWithCSRF(uploadPage))
