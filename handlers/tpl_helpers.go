@@ -14,6 +14,7 @@ func sidebarHTML(active string) string {
 		{"/downloads", "fa-download", "下载管理", "下载"},
 		{"/analyze", "fa-code", "脚本分析", "分析"},
 		{"/system", "fa-chart-line", "系统监控", "监控"},
+		{"/terminal", "fa-terminal", "终端", "终端"},
 		{"/setting", "fa-gear", "系统设置", "设置"},
 	}
 	var nav string
