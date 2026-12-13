@@ -4,7 +4,7 @@
   <h1 align="center">🚀 朱雀面板 LightPanel</h1>
   <p align="center">一个极简的 Linux 服务器自部署二进制项目管理面板 | 单二进制 · 零依赖 · 无Docker</p>
   <p align="center">
-    <img src="https://img.shields.io/badge/version-v1.3.2--alt.15-blue.svg" alt="Version">
+    <img src="https://img.shields.io/badge/version-v1.3.2--alt.14-blue.svg" alt="Version">
     <img src="https://img.shields.io/badge/Go-1.25+-00ADD8.svg?logo=go" alt="Go">
     <img src="https://img.shields.io/badge/License-unspecified-lightgrey.svg" alt="License: 未声明">
     <img src="https://img.shields.io/badge/Platform-Linux%2FARM%2FOpenWrt-00ADD8.svg?logo=linux" alt="Platform">
