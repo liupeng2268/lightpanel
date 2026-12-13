@@ -28,6 +28,25 @@ case "$VERSION" in
     ;;
 esac
 
+# ---- README 版本一致性（规范 F6，只告警不阻断）----
+# README 的版本标识没有任何门禁拦截，alt.1 → alt.10 期间已漂移过一次。
+# 这里只告警：文档滞后不应拦住打包，但必须有人看见。
+if [ -f "$ROOT/README.md" ]; then
+  README_LINE="$(grep -m1 'badge/version-' "$ROOT/README.md" || true)"
+  if [ -n "$README_LINE" ]; then
+    README_VER="${README_LINE#*badge/version-}"
+    README_VER="${README_VER%%-blue*}"
+    README_VER="${README_VER%%\"*}"
+    README_VER="${README_VER//--/-}"
+    if [ "$README_VER" != "$VERSION" ]; then
+      echo "警告：README 版本标识为 $README_VER，与构建版本 $VERSION 不一致（规范 F6）" >&2
+      echo "      补：同步 README.md 顶栏说明与 version badge 后再发布" >&2
+    else
+      echo "README 版本标识：一致（$README_VER）"
+    fi
+  fi
+fi
+
 # ---- 1/6 环境校验 ----
 echo "=== 1/6 环境校验 ==="
 if [ -n "${LIGHTPANEL_GO:-}" ]; then

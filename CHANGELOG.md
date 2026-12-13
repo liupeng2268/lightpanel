@@ -21,6 +21,18 @@
 
 - **两位小数是展示精度，不是测量准确度**。内存（`memory.current / memory.max`，字节相除）与磁盘（配额比值）的 0.01% 基本可信；CPU 是 `/proc/stat` 差分采样（主机 1s、容器 2s），采样点之间的尖峰已被平均掉，准确度仍是 ±1% 量级。原先的 `int()` 截断是把 `4.17%` 说成 `4%`，属于人为引入误差；现在如实呈现，但不构成精度承诺。
 
+### 文档
+
+- **`README.md` 与实现对齐**（规范 F6）：README 仍是"上游视角 + `v1.3.2-alt.1`"，本次定点修订 6 处。
+  - 顶栏版本与 version badge 由 `v1.3.1-hardened` / `alt.1` 统一为 `v1.3.2-alt.10`——此前 badge、顶栏、CHANGELOG 三处互不一致。
+  - 新增「本分支（mybase）的目标」：受限沙盒可用、换平台不改代码、指标可判读三条；原文的上游设备定位保留不删。
+  - 特性表把「系统监控」拆为「主机监控」与「容器视图」，补上 cgroup 限额、磁盘配额注入、PSI 压力。
+  - 新增「容器资源视图的口径」：主机/容器两列对照表，说明容器内 `/proc` 与 `statfs` 是宿主数据、磁盘配额为何要注入、占比不可计算为何显示 `—`、两位小数是展示精度而非准确度。
+  - 部署段改以自建包为主路径（`scripts/build.sh` → `scripts/deploy.sh`），上游 release 命令降为「上游原版」子块并标注"不含本分支改动"；编译段改为 clone `mybase` + 只走 `build.sh`，并说明手工 `go build` 会显示陈旧版本常量。
+  - 项目结构补 `container*.go`、`percent.go`、`overview.go`、`process_adoption.go`、`web/templates|static`；**删掉「`templates.go` 改 UI 只需改此文件」的错误指引**（真实模板走 `embed.ParseFS`，`tpl_*.go` 的 `htmlXxx` 是死代码，照它改会"改完没效果"），并补充 `{{asset}}` 指纹的强制约定与端口 `LIGHTPANEL_PORT` 覆盖说明。
+- **`scripts/build.sh` 增加 README 版本一致性校验**（规范 F6 的唯一门禁）：构建时比对 README 的 version badge 与传入 `<ver>`，不一致**只告警不阻断**——文档滞后不应拦住打包，但必须有人看见。代价是 README 需与版本同步更新，收益是根除 alt.1 → alt.10 这类静默漂移。
+- **不新增版本号**：仅文档与构建脚本改动，`README.md` 与 `scripts/build.sh` 都不在 `go:embed` 范围（只嵌 `handlers/web/templates` 与 `static`），因此重建 `v1.3.2-alt.10` 产物 sha256 仍为 `3eb216b7…e68bf`（可复现性同时得证），沙盒无需重新部署。
+
 ### 验证
 
 - `go vet ./...` 干净；`go test ./...` 全通过（`clampPercent`、`diskView` 断言改为两位小数精度，新增 `Inf` 不可用、`7.777 → 7.78` 舍入、`4.17%` 内存占比、`full 4.00%` 说明行断言）

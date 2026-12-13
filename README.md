@@ -1,10 +1,10 @@
-> **本地自维护分支 v1.3.2-alt.1**（基于上游 `v1.3.2` = `4135bab`）：开工前先读 [AGENTS.md](AGENTS.md) 与 [docs/项目规范.md](docs/项目规范.md)。版本变更见 [CHANGELOG.md](CHANGELOG.md)，历史加固说明见 [HARDENING.md](HARDENING.md)，界面重构说明见 [REFACTOR.md](REFACTOR.md)。本地改动未提交上游；下方上游安装命令不会取得本分支的改动，请使用 `scripts/build.sh` 产出的包。
+> **本地自维护分支 v1.3.2-alt.10**（基于上游 `v1.3.2` = `4135bab`）：开工前先读 [AGENTS.md](AGENTS.md) 与 [docs/项目规范.md](docs/项目规范.md)。版本变更见 [CHANGELOG.md](CHANGELOG.md)，历史加固说明见 [HARDENING.md](HARDENING.md)，界面重构说明见 [REFACTOR.md](REFACTOR.md)。**构建只走 `scripts/build.sh <ver>`，部署只走 `scripts/deploy.sh`**；本地改动未提交上游，下方"上游原版"命令不会取得本分支的改动。
 
 <p align="center">
   <h1 align="center">🚀 朱雀面板 LightPanel</h1>
   <p align="center">一个极简的 Linux 服务器自部署二进制项目管理面板 | 单二进制 · 零依赖 · 无Docker</p>
   <p align="center">
-    <img src="https://img.shields.io/badge/version-v1.3.1--hardened-blue.svg" alt="Version">
+    <img src="https://img.shields.io/badge/version-v1.3.2--alt.10-blue.svg" alt="Version">
     <img src="https://img.shields.io/badge/Go-1.25+-00ADD8.svg?logo=go" alt="Go">
     <img src="https://img.shields.io/badge/License-unspecified-lightgrey.svg" alt="License: 未声明">
     <img src="https://img.shields.io/badge/Platform-Linux%2FARM%2FOpenWrt-00ADD8.svg?logo=linux" alt="Platform">
@@ -17,6 +17,14 @@
 朱雀面板（LightPanel）是一款**专为轻量Linux设备设计**的极致轻量服务器管理面板，核心定位是「单二进制、零依赖、无Docker」，让软路由、旧手机、ARM开发板、小服务器等无法运行Docker的设备，也能拥有现代化的自托管项目管理体验。
 
 无需Docker、无需systemd、无需数据库，**一个二进制文件即可运行整个面板**，真正做到开箱即用，资源占用仅10MB级。
+
+### 本分支（mybase）的目标
+
+本 fork 不追上游功能，目标只有三条，均已在 Altare 受限沙盒实测：
+
+1. **在受限沙盒里可用**：平台托管容器不提供 Docker、systemd 与 root 特权，也不允许常驻代理。面板必须在这种形态下正常启动、被守护、可远程运维。
+2. **换平台不改代码**：cgroup 挂载分三类形态（独立 namespace / 宿主目录直通 / 完全不挂），探测层需全部覆盖；读不到就明确显示 `—`，绝不用宿主机数字冒充容器数字。
+3. **指标可判读**：容器视图按 cgroup 口径采集，主机视图按 `/proc` + `statfs` 采集，同屏对照、口径不混用。
 
 ---
 
@@ -40,7 +48,8 @@ LightPanel 朱雀面板彻底解决这个痛点：
 | 📥 **下载管理** | 异步下载、暂停/继续、断点续传、实时进度 |
 | 🛡️ **进程守护** | 启停/重启/删除、开机自启、崩溃自动重启（最多 3 次/5 分钟） |
 | 📝 **日志管理** | 自动轮转、按错误关键词过滤、一键清空 |
-| 📊 **系统监控** | CPU/内存/磁盘/实时进程列表、进程管理 |
+| 📊 **主机监控** | CPU/内存/磁盘/实时进程列表、进程管理 |
+| 📦 **容器视图** | 按 cgroup 采集容器自身限额与用量（内存/CPU/PIDs）、磁盘配额注入、PSI 内存压力 |
 | 🔍 **启动失败检测** | 自动分析日志，提示缺失依赖 |
 | ✏️ **编辑应用** | 修改路径、命令、工作目录、网页地址、重命名 |
 | 📜 **脚本分析** | 分析安装脚本，提取依赖包、端口号、环境变量 |
@@ -50,6 +59,25 @@ LightPanel 朱雀面板彻底解决这个痛点：
 | 🖼️ **自定义 背景** | 支持自定义背景图片 |
 | 🔒 **安全加固** | 登录限流、CSRF Token、命令白名单、SSRF 防护 |
 | 💾 **备份还原** | 完整数据备份/恢复，支持 exclude 目录 |
+
+## 📦 容器资源视图的口径
+
+容器内 `/proc/meminfo`、`/proc/stat` 与 `statfs` 读到的是**宿主机**数据，不是容器自身。面板因此分两块展示，口径不混用：
+
+| 指标 | 主机视图 | 容器视图 |
+|---|---|---|
+| 内存 | `/proc/meminfo` 的 used / total | cgroup `memory.current / memory.max` |
+| CPU | `/proc/stat` 两次采样差分（1s） | `cpu.stat` 差分 ÷ `cpu.max` 配额（2s） |
+| 进程 | 系统进程数 | `pids.current / pids.max` |
+| 磁盘 | `statfs` 整盘 | 注入配额（`LIGHTPANEL_DISK_QUOTA_MB`）+ 面板数据目录占用 |
+| 压力 | — | `memory.pressure` 的 `some avg10`，附 `full` 与 `oom_kill` |
+
+- cgroup v2 没有磁盘空间控制器，容器内 `statfs` 指向宿主 overlay / tmpfs 聚合视图，因此磁盘**配额**必须由部署侧注入，容器内只统计 `/opt/lightpanel/data` 的用量。
+- 占比无法计算时显示 `—` 而不是 `0%`——0% 会被读成"几乎没占用"。
+- 内核未提供 PSI（< 4.20 或未启用 `CONFIG_PSI`）时，内存压力显示 `—` 并注明原因。
+- 判定"读到宿主自身 cgroup"的依据：`memory.max` 与 `MemTotal` 相差 ≤10%，此时限额 / 用量 / PIDs 整体丢弃。
+- 百分比精确到两位小数。**这是展示精度，不是测量准确度**：内存与磁盘是瞬时比值，CPU 是差分采样，准确度仍在 ±1% 量级。
+- 限额注入通道：`LIGHTPANEL_MEM_LIMIT_MB`、`LIGHTPANEL_CPU_CORES`、`LIGHTPANEL_DISK_QUOTA_MB`，优先于 cgroup 探测。
 
 ## 🎯 面板展示
 ![首页](png/首页.jpeg)
@@ -64,44 +92,50 @@ LightPanel 朱雀面板彻底解决这个痛点：
 
 ## 📦 快速部署
 
-### 一键安装 (Linux)
+### 自建包（本分支的正确做法）
+
+本分支的所有改动都不在上游 release 里，必须自行构建：
+
+```bash
+git clone -b mybase https://github.com/liupeng2268/lightpanel.git
+cd lightpanel
+
+# 构建：vet → test → 交叉编译 → 可复现打包 → sha256（规范 C4/C5 的唯一产物出口）
+bash scripts/build.sh v1.3.2-alt.10            # 默认 linux/amd64
+bash scripts/build.sh v1.3.2-alt.10 linux arm64
+
+# 部署：双向 sha256 + 自动备份 + 失败回滚 + /health 版本探活
+bash scripts/deploy.sh <host> <port> dist/lightpanel-v1.3.2-alt.10-linux-amd64.tar.gz
+```
+
+> 不要手工 `go build` 发布：版本号只由 `-ldflags` 注入，手工编译会显示源码里的陈旧常量 `v1.3.1-hardened`（规范 C1）。
+
+> 💬 如遇编译问题，请查看 [FAQ.md](FAQ.md)
+
+### 上游原版（不含本分支改动）
+
+仅用于取原始版本或对照：
 
 ```bash
 curl -fL https://github.com/MyUI0/lightpanel/releases/latest/download/install.sh -o install.sh
 bash install.sh
 ```
 
-
-### 手动安装
+或手动：
 
 ```bash
-# amd64/arm64   教程为amd64的
+# amd64/arm64   教程为 amd64 的
 wget https://github.com/MyUI0/lightpanel/releases/latest/download/lightpanel-linux-amd64.tar.gz
 tar -xzf lightpanel-linux-amd64.tar.gz
 chmod +x lightpanel
 ./lightpanel
 ```
 
-> 注意: 树莓派请使用 arm64 版本
-
-### 编译安装
-
-```bash
-# 1. 下载源码
-git clone https://github.com/MyUI0/LightPanel.git
-cd LightPanel
-
-# 2. 编译
-go build -o lightpanel .
-
-# 3. 运行
-chmod +x lightpanel
-./lightpanel
-```
-
-> 💬 如遇编译问题，请查看 [FAQ.md](FAQ.md)
+> 注意：树莓派请使用 arm64 版本。上述包**不含**本分支的容器视图、缓存指纹等改动。
 
 默认访问 `http://127.0.0.1:31956`，初始账号 `admin`，随机初始密码见 `data/config/initial-password.txt`，首次登录必须修改。
+
+> ⚠️ 端口被占用时用 `LIGHTPANEL_PORT` 覆盖。受管沙盒里 31956 常被反代占用，例如：`LIGHTPANEL_PORT=31957 ./lightpanel`。
 
 > ⚠️ **首次登录后请立即修改密码！**
 
@@ -114,34 +148,48 @@ chmod +x lightpanel
 ## 📂 项目结构
 
 ```
-main.go              # 入口
-config/config.go     # 配置常量
-models/models.go     # 数据模型
+main.go                 # 入口
+config/config.go        # 配置常量（含 Version，发布时由 -ldflags 覆盖）
+models/models.go        # 数据模型
 handlers/
-  auth.go            # 认证 + 登录限流 + CSRF + 会话管理
-  routes.go          # 路由注册 + 安全中间件
-  security.go        # 命令白名单 + 内网 IP 拦截
-  utils.go           # JSON 读写 + 初始化
-  templates.go       # 所有页面 HTML/CSS/JS（改 UI 只需改此文件）
-  page_dashboard.go  # 仪表盘 + 系统监控
-  page_store.go      # 应用商店 + 源管理
-  page_settings.go   # 设置 + 日志 + 进程管理
-  page_edit.go       # 编辑应用
-  app.go             # 应用核心逻辑 + watchdog
-  app_control.go     # 应用控制
-  app_create.go      # 应用创建
-  downloads.go       # 下载管理
-  script_analyze.go  # 脚本分析
-  detect.go          # 可执行文件检测
-  extract.go         # 压缩包解压
-  backup.go          # 备份还原
-  notify.go          # Bark 推送
-  hooks.go           # 钩子脚本
+  auth.go               # 认证 + 登录限流 + CSRF + 会话管理
+  routes.go             # 路由注册 + 安全中间件
+  security.go           # 命令白名单 + 内网 IP 拦截
+  utils.go              # JSON 读写 + 初始化
+  templates.go          # 模板加载（embed.ParseFS）+ 静态资源 ETag + 模板函数
+  page_dashboard.go     # 仪表盘 + 系统监控
+  page_store.go         # 应用商店 + 源管理
+  page_settings.go      # 设置 + 日志 + 进程管理
+  page_edit.go          # 编辑应用
+  overview.go           # /api/overview 数据组装
+  percent.go            # 百分比格式化唯一出口（roundPercent / formatPercent / percentWidth）
+  app.go                # 应用核心逻辑 + watchdog
+  app_control.go        # 应用控制
+  app_create.go         # 应用创建
+  process_adoption.go   # 外部进程三态认领
+  downloads.go          # 下载管理
+  script_analyze.go     # 脚本分析
+  detect.go             # 可执行文件检测
+  extract.go            # 压缩包解压
+  backup.go             # 备份还原
+  notify.go             # Bark 推送
+  hooks.go              # 钩子脚本
+  container.go          # 容器限额与用量采集、计算（cgroup v2 / v1）
+  container_probe.go    # cgroup 目录定位：独立 namespace / 宿主直通 / 完全不挂
+  container_disk.go     # 磁盘配额与用量（三档降级）
+  container_pressure.go # 内存压力（PSI + memory.events）
+  web/
+    templates/          # 页面模板（index / system / login …）
+    static/             # panel.css、apps.js 等静态资源
 ```
 
 ## 🎨 修改 UI
 
 页面位于 `handlers/web/templates/`，样式与脚本位于 `handlers/web/static/`；通过 `go:embed` 内嵌，改完 `go build` 即可，无需前端构建工具。
+
+> ⚠️ `handlers/tpl_*.go` 里的 `htmlXxx` 变量是上游重构残留的死代码，未注册也未引用，**改它们不生效**。
+
+> ⚠️ 静态资源引用必须用 `{{asset "x.js"}}`（输出 `/static/x.js?v=<内容指纹>`）：嵌入文件没有 `ModTime`，静态服务不发 ETag / Last-Modified，CDN 与浏览器会长期复用旧脚本，表现为"页面是新版、脚本是旧版，新按钮点了没反应"。
 
 ## 🏪 商店源规则
 
