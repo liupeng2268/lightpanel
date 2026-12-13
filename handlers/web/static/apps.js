@@ -45,17 +45,15 @@
  }
  function refreshContainer(ctr){
   if(!ctr||!ctr.detected)return;
-  document.querySelectorAll('[data-ctr-metric]').forEach(el=>{const value=ctr[el.dataset.ctrMetric];if(typeof value==='number')el.textContent=value;});
-  document.querySelectorAll('[data-ctr-meter]').forEach(el=>{const value=ctr[el.dataset.ctrMeter];if(typeof value==='number')el.style.width=Math.max(0,Math.min(100,value))+'%';});
+  document.querySelectorAll('[data-ctr-metric]').forEach(el=>{const value=ctr[el.dataset.ctrMetric];if(typeof value==='number'&&value>=0)el.textContent=value;});
+  document.querySelectorAll('[data-ctr-meter]').forEach(el=>{const value=ctr[el.dataset.ctrMeter];if(typeof value==='number'&&value>=0)el.style.width=Math.max(0,Math.min(100,value))+'%';});
   const put=(key,text)=>{document.querySelectorAll('[data-ctr-text='+key+']').forEach(el=>el.textContent=text);};
   put('mem_pair',bytesText(ctr.mem_used_bytes)+' / '+(ctr.mem_limit_bytes>0?bytesText(ctr.mem_limit_bytes):'不限'));
   put('cores','配额 '+(ctr.cpu_limit_cores>0?ctr.cpu_limit_cores.toFixed(2)+' 核':'不限'));
   put('pids_limit','上限 '+(ctr.pids_limit>0?ctr.pids_limit:'不限'));
   put('swap_used',bytesText(ctr.swap_used_bytes));
   put('swap_pair','上限 '+(ctr.swap_limit_bytes>0?bytesText(ctr.swap_limit_bytes):'不限'));
-  put('disk_value',ctr.disk_value_text||'未提供');
   put('disk_note',ctr.disk_note_text||('面板数据 '+bytesText(ctr.disk_data_bytes||0)));
-  document.querySelectorAll('[data-ctr-disk-meter]').forEach(el=>{el.style.width=Math.max(0,Math.min(100,ctr.disk_percent||0))+'%';});
   put('meta','容器 '+ctr.id+(ctr.os?' · '+ctr.os:'')+' · 峰值 '+bytesText(ctr.mem_peak_bytes)+' · Swap '+bytesText(ctr.swap_used_bytes)+' / '+(ctr.swap_limit_bytes>0?bytesText(ctr.swap_limit_bytes):'不限')+(ctr.source_note?' · '+ctr.source_note:'')+' ·〈主机〉视图的 CPU/内存/磁盘为宿主机数据');
  }
  async function refresh(){

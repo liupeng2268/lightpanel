@@ -30,9 +30,9 @@
 <div class="card stat-card"><div class="stat-value">{{.Ctr.CPUPercent}}%</div><div class="stat-label"><i class="fa-solid fa-microchip" style="margin-right:0.2rem"></i>CPU·占配额</div><div class="metric-note">配额 {{.Ctr.CPUCoresText}} 核</div></div>
 <div class="card stat-card"><div class="stat-value">{{.Ctr.PidsUsed}}</div><div class="stat-label"><i class="fa-solid fa-list" style="margin-right:0.2rem"></i>PIDs</div><div class="metric-note">上限 {{.Ctr.PidsLimitText}}</div></div>
 <div class="card stat-card"><div class="stat-value">{{.Ctr.SwapUsedText}}</div><div class="stat-label"><i class="fa-solid fa-arrows-rotate" style="margin-right:0.2rem"></i>Swap</div><div class="metric-note">上限 {{.Ctr.SwapLimitText}}</div></div>
-<div class="card stat-card"><div class="stat-value">{{.Ctr.DiskValueText}}</div><div class="stat-label"><i class="fa-solid fa-hard-drive" style="margin-right:0.2rem"></i>磁盘配额</div><div class="metric-note">{{.Ctr.DiskNoteText}}</div></div>
+<div class="card stat-card"><div class="stat-value">{{if lt .Ctr.DiskUsedPercent 0}}—{{else}}{{.Ctr.DiskUsedPercent}}%{{end}}</div><div class="stat-label"><i class="fa-solid fa-hard-drive" style="margin-right:0.2rem"></i>磁盘·占配额</div><div class="metric-note">{{.Ctr.DiskNoteText}}</div></div>
 </div>
-<div style="font-size:0.7rem;color:var(--text2);margin-bottom:1rem">容器 {{.Ctr.ID}}{{if .Ctr.OS}} · {{.Ctr.OS}}{{end}} · 内存峰值 {{.Ctr.MemPeakText}}{{if .Ctr.SourceNote}} · {{.Ctr.SourceNote}}{{end}} · 磁盘配额优先取启动注入值：cgroup 无磁盘控制器，容器内读不到平台总量</div>
+<div style="font-size:0.7rem;color:var(--text2);margin-bottom:1rem">容器 {{.Ctr.ID}}{{if .Ctr.OS}} · {{.Ctr.OS}}{{end}} · 内存峰值 {{.Ctr.MemPeakText}}{{if .Ctr.SourceNote}} · {{.Ctr.SourceNote}}{{end}} · 磁盘占比按面板数据目录统计：cgroup 无磁盘控制器，平台配额总量在宿主侧，容器内读不到</div>
 {{end}}
 <div class="glass" style="padding:1rem">
 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.8rem">

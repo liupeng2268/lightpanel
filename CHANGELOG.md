@@ -2,6 +2,29 @@
 
 版本格式遵循 `docs/项目规范.md` 条款 C2：`v<上游基线>-alt.<N>`。每个版本段与 git tag 一一对应（F4）。
 
+## [v1.3.2-alt.8] - 2026-12-13
+
+**上游基线**：`v1.3.2` = `4135bab`
+
+### 变更
+
+- **磁盘卡改为与内存、CPU 卡同构**：大字显示占用百分比（`data-ctr-metric="disk_used_percent"`，带进度条），平台配额（如 `15.0 GB`）移到小字说明行，格式统一为「已用量 / 上限」——原先大字是配额总量、没有百分比参照，与相邻三张卡的读法不一致。
+  - 首页卡片标题由「磁盘配额」改为「磁盘占用」，`/system` 由「磁盘配额」改为「磁盘·占配额」（与「内存·占限额」「CPU·占配额」同族）。
+  - 说明行口径随三档降级变化：注入配额 → `面板数据 220.0 MB / 15.0 GB`；独立数据卷 statfs → `整盘已用 12.0 GB / 50.0 GB`；两者都不可得 → `面板数据 220.0 MB · 配额未提供`。
+- **`diskView` 返回签名简化**：`(valueText, noteText, percent)` → `(noteText, percent)`，去掉与百分比重复的「总量大字」字段；占用率不可计算时返回 `diskPercentUnknown`（-1）。
+- **接口字段调整**：`/api/overview` 的 `container` 去掉 `disk_value_text`、`disk_percent`，改为 `disk_used_percent`（与 `mem_used_percent`、`cpu_used_percent` 命名对齐）与 `disk_note_text`。
+- **前端轮询跳过负值**：`data-ctr-metric` / `data-ctr-meter` 只接受 `>= 0` 的数值，-1 视为「未知」，避免把「无法计算」写成「0%」。
+
+### 修复
+
+- **占比未知时不再渲染成 0%**：无配额且 statfs 不可信时，磁盘卡显示 `—` 占位符。显示 0% 会被读成「几乎没占用」，比不显示更误导。
+- **磁盘卡进场时的宽度**：`data-ctr-meter` 取代专用属性 `data-ctr-disk-meter`，复用同一套进度条更新逻辑，少一处特例分支。
+
+### 验证
+
+- `go vet ./handlers/` 干净，`go test -count=1 ./handlers/` 全通过（`TestDiskView*` 改断言为「百分比 + 已用/上限」，新增 `TestDiskPercentWithinRange`、占比未知时的占位符渲染断言）
+- 沙盒 `v1.3.2-alt.8`：`/api/container` → `disk_used_percent=1`、`disk_note_text="面板数据 220.0 MB / 15.0 GB"`；浏览器实测首页与 `/system` 磁盘卡与内存、CPU 卡视觉结构一致
+
 ## [v1.3.2-alt.7] - 2026-12-13
 
 **上游基线**：`v1.3.2` = `4135bab`

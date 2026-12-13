@@ -253,7 +253,7 @@ func TestIndexTemplateRendersContainerScope(t *testing.T) {
 		MemUsedText: "197.0 MB", MemLimitText: "4.4 GB", MemPeakText: "861.0 MB",
 		CPUCoresText: "1.26", PidsUsed: 92, PidsLimitText: "512",
 		SwapUsedText: "14.4 MB", SwapLimitText: "不限",
-		DiskValueText: "15.0 GB", DiskNoteText: "面板数据 345.2 MB · 总量由平台宿主侧统计", DiskPercent: 2,
+		DiskNoteText: "面板数据 345.2 MB / 15.0 GB", DiskUsedPercent: 2,
 	}
 	data := map[string]any{
 		"Apps": map[string]models.Project{}, "Cpu": 1, "Mem": 2, "Disk": 3, "ProcNum": 4,
@@ -264,7 +264,7 @@ func TestIndexTemplateRendersContainerScope(t *testing.T) {
 	if err := htmlRender.ExecuteTemplate(&index, "index", data); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`data-scope="container"`, `data-ctr-metric="mem_used_percent"`, `data-ctr-text="cores"`, "1.26", "512", "Ubuntu 26.04.1 LTS", `data-ctr-text="disk_value"`, "15.0 GB", `data-scope-panel="container" style="display:none`} {
+	for _, want := range []string{`data-scope="container"`, `data-ctr-metric="mem_used_percent"`, `data-ctr-metric="disk_used_percent"`, `data-ctr-text="cores"`, "1.26", "512", "Ubuntu 26.04.1 LTS", "15.0 GB", `data-scope-panel="container" style="display:none`} {
 		if !strings.Contains(index.String(), want) {
 			t.Fatalf("首页容器视图缺少 %q", want)
 		}
@@ -274,9 +274,39 @@ func TestIndexTemplateRendersContainerScope(t *testing.T) {
 	if err := htmlRender.ExecuteTemplate(&system, "system", data); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"容器视图", "内存·占限额", "配额 1.26 核", "上限 512", "磁盘配额", "15.0 GB"} {
+	for _, want := range []string{"容器视图", "内存·占限额", "配额 1.26 核", "上限 512", "磁盘·占配额", "15.0 GB"} {
 		if !strings.Contains(system.String(), want) {
 			t.Fatalf("系统监控页容器视图缺少 %q", want)
 		}
 	}
+
+	// 占比不可计算时（无配额且 statfs 不可信）必须显示占位符，不能渲染成 0%——
+	// 后者会被读成「几乎没占用」，是比不显示更误导的结论。
+	data["Ctr"] = containerView{
+		Detected: true, ID: view.ID, MemPercent: 4, CPUPercent: 12,
+		MemUsedText: "197.0 MB", MemLimitText: "4.4 GB", CPUCoresText: "1.26",
+		PidsUsed: 92, PidsLimitText: "512", SwapUsedText: "14.4 MB", SwapLimitText: "不限",
+		DiskNoteText: "面板数据 345.2 MB · 配额未提供", DiskUsedPercent: diskPercentUnknown,
+	}
+	var unknown bytes.Buffer
+	if err := htmlRender.ExecuteTemplate(&unknown, "index", data); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(unknown.String(), `data-ctr-metric="disk_used_percent">—</span>`) {
+		t.Fatalf("占比未知时磁盘卡应显示占位符，实际渲染：%s", diskCardFragment(unknown.String()))
+	}
+}
+
+// diskCardFragment 截出磁盘卡附近的片段，供断言失败时定位，避免打印整页 HTML。
+func diskCardFragment(rendered string) string {
+	const mark = `data-ctr-metric="disk_used_percent"`
+	at := strings.Index(rendered, mark)
+	if at < 0 {
+		return "（未渲染出磁盘占比节点）"
+	}
+	end := at + 160
+	if end > len(rendered) {
+		end = len(rendered)
+	}
+	return rendered[at:end]
 }

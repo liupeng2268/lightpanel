@@ -42,12 +42,13 @@ type ContainerStats struct {
 	// LimitSource 标明限额来源：env（启动方注入）/ cgroup（内核探测）/ 空（未取得）。
 	// 探测不可信或读不到时一律回落注入，面板据此在界面上标注口径。
 	LimitSource string `json:"limit_source"`
-	// 以下四项是派生好的展示文案，供前端 5 秒轮询直接赋值。
+	// 以下三项是派生好的展示文案，供前端 5 秒轮询直接赋值。
 	// 放在接口里是为了让「磁盘三档降级」的文案只有 Go 一处实现，避免 JS 与模板各写一份后漂移。
-	SourceNote    string `json:"source_note"`
-	DiskValueText string `json:"disk_value_text"`
-	DiskNoteText  string `json:"disk_note_text"`
-	DiskPercent   int    `json:"disk_percent"`
+	SourceNote string `json:"source_note"`
+	// DiskUsedPercent 为磁盘占比，口径随降级档位变化（注入配额 / 整盘 / 面板数据）。
+	// -1 表示无法计算：既无注入配额，statfs 也不可信，界面显示占位符而不是 0%。
+	DiskUsedPercent int    `json:"disk_used_percent"`
+	DiskNoteText    string `json:"disk_note_text"`
 }
 
 var containerCPUPercent atomic.Int32
@@ -296,7 +297,7 @@ func collectContainerStats() ContainerStats {
 	// 磁盘不受 cgroup 管，配额靠启动方注入，用量只统计面板数据目录（口径见 container_disk.go）。
 	stats.DiskQuotaBytes = diskQuotaBytes()
 	stats.DiskDataBytes = dataDirUsageBytes()
-	stats.DiskValueText, stats.DiskNoteText, stats.DiskPercent = diskView(stats.DiskQuotaBytes, stats.DiskDataBytes)
+	stats.DiskNoteText, stats.DiskUsedPercent = diskView(stats.DiskQuotaBytes, stats.DiskDataBytes)
 	if stats.LimitSource == "env" {
 		stats.SourceNote = "限额由启动参数注入"
 	}
@@ -306,22 +307,21 @@ func collectContainerStats() ContainerStats {
 // containerView 是模板用的派生视图：模板只做展示，格式化在此完成。
 // 字段与 JSON 字段分开命名（PidsUsed / PidsLimitText），避免模板误区用「92 / 512」这类拼接串。
 type containerView struct {
-	Detected      bool
-	ID            string
-	OS            string
-	MemPercent    int
-	CPUPercent    int
-	MemUsedText   string
-	MemLimitText  string
-	MemPeakText   string
-	CPUCoresText  string
-	PidsUsed      int64
-	PidsLimitText string
-	SwapUsedText  string
-	SwapLimitText string
-	DiskValueText string
-	DiskNoteText  string
-	DiskPercent   int
+	Detected        bool
+	ID              string
+	OS              string
+	MemPercent      int
+	CPUPercent      int
+	MemUsedText     string
+	MemLimitText    string
+	MemPeakText     string
+	CPUCoresText    string
+	PidsUsed        int64
+	PidsLimitText   string
+	SwapUsedText    string
+	SwapLimitText   string
+	DiskNoteText    string
+	DiskUsedPercent int
 	// SourceNote 标注限额来源，仅在来自启动参数注入时非空——
 	// 探测值不标注，避免界面上多一行无信息量的说明。
 	SourceNote string
@@ -356,9 +356,8 @@ func buildContainerView() containerView {
 	if stats.SwapLimitBytes > 0 {
 		view.SwapLimitText = formatSize(int64(stats.SwapLimitBytes))
 	}
-	view.DiskValueText = stats.DiskValueText
 	view.DiskNoteText = stats.DiskNoteText
-	view.DiskPercent = stats.DiskPercent
+	view.DiskUsedPercent = stats.DiskUsedPercent
 	view.SourceNote = stats.SourceNote
 	return view
 }

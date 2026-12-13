@@ -106,16 +106,23 @@ func walkDirSize(root string) int64 {
 	return total
 }
 
+// diskPercentUnknown 表示磁盘占比无法计算：既没有注入配额，statfs 又不可信。
+// 用 -1 而不是 0，避免界面把「不知道」显示成「0%」——后者会被读成「几乎没占用」。
+const diskPercentUnknown = -1
+
 // diskView 是模板与接口共用的磁盘字段派生。
-func diskView(quotaBytes uint64, dataBytes int64) (valueText, noteText string, percent int) {
+//
+// 返回的 noteText 与内存卡的「已用 / 限额」同构，占用率则由 percent 单独给出，
+// 使磁盘卡与内存、CPU 卡的视觉结构完全一致（大字百分比 + 小字用量对照）。
+// percent 为 diskPercentUnknown 时表示无法计算，调用方应显示占位符而非 0。
+func diskView(quotaBytes uint64, dataBytes int64) (noteText string, percent int) {
 	if quotaBytes > 0 {
 		percent = int(float64(dataBytes) / float64(quotaBytes) * 100)
 		if percent > 100 {
 			percent = 100
 		}
-		valueText = formatSize(int64(quotaBytes))
-		noteText = fmt.Sprintf("面板数据 %s · 总量由平台宿主侧统计", formatSize(dataBytes))
-		return valueText, noteText, percent
+		noteText = fmt.Sprintf("面板数据 %s / %s", formatSize(dataBytes), formatSize(int64(quotaBytes)))
+		return noteText, percent
 	}
 
 	// 未注入配额：只有独立数据卷的 statfs 才可信，否则退回「只报自身占用」。
@@ -124,12 +131,10 @@ func diskView(quotaBytes uint64, dataBytes int64) (valueText, noteText string, p
 		if percent > 100 {
 			percent = 100
 		}
-		return formatSize(int64(total)),
-			fmt.Sprintf("整盘口径 · 已用 %s · 未注入 %s", formatSize(int64(used)), diskQuotaEnv),
-			percent
+		noteText = fmt.Sprintf("整盘已用 %s / %s", formatSize(int64(used)), formatSize(int64(total)))
+		return noteText, percent
 	}
 
-	valueText = "未提供"
-	noteText = fmt.Sprintf("面板数据 %s · 未注入 %s", formatSize(dataBytes), diskQuotaEnv)
-	return valueText, noteText, 0
+	noteText = fmt.Sprintf("面板数据 %s · 配额未提供（可注入 %s）", formatSize(dataBytes), diskQuotaEnv)
+	return noteText, diskPercentUnknown
 }
