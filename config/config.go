@@ -16,7 +16,8 @@ var (
 	ConfigUsr  = ConfigDir + "/user.json"
 	ConfigBg   = ConfigDir + "/bg.json"
 	ConfigDl   = ConfigDir + "/downloads.json"
-	ConfigSys  = ConfigDir + "/system.json"
+	ConfigSys        = ConfigDir + "/system.json"
+	ConfigTerminal   = ConfigDir + "/terminal.json"
 
 	MaxLogLen          = 102400
 	MaxDownBytes       = 500 * 1024 * 1024

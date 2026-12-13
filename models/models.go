@@ -191,3 +191,11 @@ func (t *DownloadTask) SetMessage(message string) {
 	defer t.mu.Unlock()
 	t.Message = message
 }
+
+// TerminalConfig 是内置终端的开关与限额配置。默认关闭：终端是高风险能力
+//（容器内任意命令执行），必须用户显式开启。
+type TerminalConfig struct {
+	Enabled        bool `json:"enabled"`
+	IdleTimeoutSec int  `json:"idle_timeout_sec"`
+	MaxOutputBytes int  `json:"max_output_bytes"`
+}
