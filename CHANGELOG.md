@@ -2,6 +2,27 @@
 
 版本格式遵循 `docs/项目规范.md` 条款 C2：`v<上游基线>-alt.<N>`。每个版本段与 git tag 一一对应（F4）。
 
+## [v1.3.2-alt.15] - 2026-12-14
+
+**上游基线**：`v1.3.2` = `4135bab`
+
+### 变更
+
+- **新增内置单会话终端**（类似 1Panel 的终端功能）：浏览器内操作容器 shell，无需 SSH。四层构成：
+  - `handlers/terminal_config.go` + `models.TerminalConfig`：开关配置（`data/config/terminal.json`），**默认关闭**——终端是容器内任意命令执行能力，必须用户显式开启。字段：`enabled` / `idle_timeout_sec`（默认 600）/ `max_output_bytes`（默认 64 KB）。
+  - `handlers/page_terminal.go` + `terminal.html`：终端页面。未启用时展示引导卡片；启用时挂载 xterm.js（CDN 引入，与 login.html 的 font-awesome 同法）。
+  - `handlers/terminal_ws.go`：`GET /terminal/ws` WebSocket 端点。鉴权链：未登录 401（**不包 `auth()` 中间件**——它对未登录是 302，WS 客户端无法跟随重定向）→ 首登未改密 403 → 未启用 403 → **单会话守卫 409**（同一时刻只允许一条终端连接，占位-升级-释放全程持锁，`defer` 归还槽位防 panic 占死）。cookie 为 SameSite=Strict，跨站 WS 握手拿不到会话 cookie，天然阻断 CSWSH。
+  - `handlers/terminal_session.go`：PTY 会话。`creack/pty` 分配伪终端、`TERM=xterm-256color`、双向同步泵（PTY 读一块 → 同步写 WS，**阻塞写即背压**，不造无界队列——一条刷屏命令吃满容器内存是本功能唯一可能的失控点）；WS 每轮读前重置空闲超时；JSON 控制消息 `{"type":"resize","rows":N,"cols":N}` 走 `TIOCSWINSZ`（proot 沙盒初始窗口 0x0，前端 onopen 后必须先发一次 resize）；WS 读帧上限 4096 字节（gorilla 会整帧读入内存，不设上限是 OOM 向量）；PTY 输出走 BinaryMessage（避免 gorilla 按文本校验把非法 UTF-8 替换成 U+FFFD）。
+  - 设置页新增「内置终端」开关卡片；侧边栏新增「终端」入口。
+- **依赖新增**：`gorilla/websocket` v1.5.3、`creack/pty` v1.1.24，均 BSD-3-Clause，已更新 `docs/依赖许可证清单.md`（随 linux 产物分发的模块 4 → 6）。
+
+### 说明
+
+- **目标环境 PTY 可用性先行验证**：proot 转译层对 PTY 透传（`/dev/ptmx` 可开、`script -qec` 端到端跑通、双 PTY 并发分配成功），主方案才成立。这是本功能的硬前提。
+- **为什么不做商店外挂**：终端要复用面板的登录态、进程归属与生命周期；做成商店模块等于人为制造面板进程 ↔ 终端模块进程的协调层，而默认关闭的开关已提供「不污染核心」的隔离性。
+- **沙盒实测（alt.15 部署后）**：端到端 WS 会话（登录 → 握手 101 → resize → 命令回显）✅；单会话守卫（持有期间第二条 409，释放后可重入）✅；面板 RSS 增量 **1.8 MB**（14,072 → 15,888 kB，远低于 10–20 MB 估算）；客户端停读 8 秒的刷屏洪泛下 RSS 纹丝不动（背压生效），恢复读取后会话仍存活。
+- **环形缓冲保留但不在热路径**：定长丢最旧的 `ringBuffer` 有单元测试，供后续「WS 写失败保留最近输出」使用；当前背压由同步写阻塞保证，缓冲不参与常态路径。
+
 ## [v1.3.2-alt.14] - 2026-12-13
 
 **上游基线**：`v1.3.2` = `4135bab`
