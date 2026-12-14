@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"net/http"
+	"strconv"
 	"sync"
 
 	"github.com/gorilla/websocket"
@@ -72,6 +73,12 @@ func terminalWS(w http.ResponseWriter, r *http.Request) {
 		_ = conn.Close()
 	}()
 
-	session := newTerminalSession(conn, loadTerminalConfig())
+	// 前端在 fit() 量好真实尺寸后把 rows/cols 放进 query 建连，
+	// 让 shell 首次打印提示符就按正确宽度排版（详见 terminal_session.go run 的注释）。
+	// 解析失败/缺失时交给 resolveWinsize 回退到 24x80。
+	rows, _ := strconv.Atoi(r.URL.Query().Get("rows"))
+	cols, _ := strconv.Atoi(r.URL.Query().Get("cols"))
+
+	session := newTerminalSession(conn, loadTerminalConfig(), rows, cols)
 	session.run()
 }

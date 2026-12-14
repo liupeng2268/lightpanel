@@ -2,6 +2,25 @@
 
 版本格式遵循 `docs/项目规范.md` 条款 C2：`v<上游基线>-alt.<N>`。每个版本段与 git tag 一一对应（F4）。
 
+## [v1.3.2-alt.18] - 2026-12-15
+
+**上游基线**：`v1.3.2` = `4135bab`
+
+### 变更
+
+- **根治终端提示符显示两遍**（用户反馈「手机浏览器刷新后终端开头显示两遍」）：
+  - 前端 `handlers/web/static/terminal.js`：把建 WebSocket 的时机从「脚本立即执行」挪到「fonts.ready（带 1.5s 超时兜底）之后，先 fit 量出真实 rows/cols」，并把尺寸放进建连 query（`?rows=&cols=`）。`sendResize()` 增加「尺寸未变不发」去重。
+  - 后端 `handlers/terminal_session.go`：新增 `resolveWinsize()` 纯函数（合法则原样，缺失/越界回退 24×80）；`newTerminalSession` 接收 rows/cols；`pty.Start()` + 硬编码 `Setsize(30,100)` 改为 `pty.StartWithSize()`，让 shell 第一次 `tcgetwinsize` 就拿到真实尺寸。
+  - 后端 `handlers/terminal_ws.go`：从 URL query 读 rows/cols。
+  - 测试：新增 `TestResolveWinsize`（合法/缺失/负数/越界/边界 8 例）；新增 Linux 专属 `TestStartWithSizeGivesShellRealWinsize`（24×80 / 40×46 / 50×200 三例，断言 shell 内首次 `stty size` 等于请求尺寸），交叉编译后在沙盒执行已全绿。
+
+### 说明
+
+- **alt.17 的 30×100 是 workaround，也是本次问题的成因**：它让 bash 按「假的 100 列」建立「PS1 占 1 行」认知；前端连上后 resize 到手机真实列数（约 40 列）触发 SIGWINCH，readline 按旧认知只清 1 行，而窄屏上 PS1（36 位 UUID 主机名 + 完整路径）实际折成 2–3 行 → 上一遍残留。桌面宽屏 PS1 一行放得下，所以被掩盖。
+- **为什么这次是通用解**：不依赖 shell 类型、PS1 长度、容器形态；只要求「首次打印提示符时列数正确」。换任意受限容器、长路径、窄屏都不复发。此前考虑的「缩短 PS1 / 改 `.bashrc`」属于改运行环境，换容器即失效，已放弃。
+- **去重后 resize 仍可用**：旋屏、地址栏收放、软键盘弹出仍会 fit 并同步；内核 `TIOCSWINSZ` 仅在尺寸真变化时发 SIGWINCH，同尺寸重发为 no-op，前后端双重去重避免无意义重绘。
+- **回退值改 24×80**（VT100 标准），不再用更宽的 30×100：宁可早折行，也不要让 shell 建立虚假宽列数认知。
+
 ## [v1.3.2-alt.17] - 2026-12-14
 
 **上游基线**：`v1.3.2` = `4135bab`

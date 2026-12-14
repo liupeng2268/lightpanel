@@ -57,22 +57,45 @@ func (rb *ringBuffer) bytes() []byte {
 	return out
 }
 
+// 终端初始窗口尺寸的保守回退值（VT100 传统标准 24x80）。
+// 前端应在建连前量好真实尺寸并通过 query 传入；拿不到或非法时才退到这里。
+// 注意不要再回退到更宽的尺寸：优先窄一点，宁可让 shell 早折行，也不要让它
+// 按虚假的宽列数建立「提示符占 1 行」的认知（那会在窄屏上导致提示符重绘残留）。
+const (
+	defaultTerminalRows = 24
+	defaultTerminalCols = 80
+)
+
+// resolveWinsize 把前端传入的尺寸收敛为安全的 PTY 窗口尺寸。
+// 越界/缺失一律回退到默认值，保证 pty.StartWithSize 永远收到合法尺寸。
+func resolveWinsize(rows, cols int) (uint16, uint16) {
+	if rows <= 0 || cols <= 0 || rows > 500 || cols > 1000 {
+		return defaultTerminalRows, defaultTerminalCols
+	}
+	return uint16(rows), uint16(cols)
+}
+
 // terminalSession 是一条终端 WebSocket 连接对应的 PTY 会话。
 // 生命周期由 terminalWS 托管：调用方用 defer 保证槽位归还与 conn 关闭，
 // run panic 也不会占死会话。
 type terminalSession struct {
 	conn *websocket.Conn
 	cfg  models.TerminalConfig
+	rows uint16
+	cols uint16
 	ptmx *os.File
 	cmd  *exec.Cmd
 }
 
-func newTerminalSession(conn *websocket.Conn, cfg models.TerminalConfig) *terminalSession {
+// newTerminalSession 构造会话。rows/cols 是前端建连前测得的真实尺寸，
+// 会在 pty.StartWithSize 时直接生效，使 shell 第一次打印提示符就按正确宽度排版。
+func newTerminalSession(conn *websocket.Conn, cfg models.TerminalConfig, rows, cols int) *terminalSession {
 	// 限制单帧读入上限：gorilla 会把整帧读进内存才返回，不设上限时
 	// 认证用户发一个超大帧即可撑爆进程内存（OOM）。超限时 ReadMessage
 	// 返回错误且连接不可再用（ErrReadLimit），pumpWSToPTY 走 err 路径断开。
 	conn.SetReadLimit(4096)
-	return &terminalSession{conn: conn, cfg: cfg}
+	wRows, wCols := resolveWinsize(rows, cols)
+	return &terminalSession{conn: conn, cfg: cfg, rows: wRows, cols: wCols}
 }
 
 // run 建立 PTY、拉起 shell，并双向泵数据，直到任一侧结束或空闲超时。
@@ -81,7 +104,15 @@ func (s *terminalSession) run() {
 	cmd := exec.Command(shell)
 	cmd.Env = append(os.Environ(), "TERM=xterm-256color")
 
-	ptmx, err := pty.Start(cmd)
+	// 启动时即给定真实尺寸，而不是先 Start 再 Setsize 纠正：
+	//   - proot 沙盒的 PTY 初始尺寸是 0x0，若按 0x0 启动，bash 会以异常列数
+	//     打印首屏提示符（光标停在提示符中间）。
+	//   - 若先给一个猜测尺寸再被前端 resize，内核会发 SIGWINCH 让 readline
+	//     重绘当前行；窄屏下 readline 按猜测的行数只清掉部分行，旧提示符残留，
+	//     表现为「提示符显示两遍」。
+	// StartWithSize 让子进程第一次 tcgetwinsize 就拿到真实尺寸，行数认知一开始
+	// 就是对的，后续任何 resize 都能完整擦除。该修法不依赖 shell、PS1 长度或容器类型。
+	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: s.rows, Cols: s.cols})
 	if err != nil {
 		s.writeErr("无法启动终端: " + err.Error())
 		return
@@ -92,12 +123,6 @@ func (s *terminalSession) run() {
 		_ = cmd.Process.Kill()
 		_, _ = cmd.Process.Wait()
 	}()
-
-	// proot 沙盒的 PTY 初始尺寸是 rows 0 cols 0。bash 在这个尺寸下打印首屏
-	// 提示符会按异常列数排版（表现为光标停在提示符中间、与可见文本错位），
-	// 要等前端 resize 消息到达后才由 SIGWINCH 重绘纠正。
-	// 先给一个安全默认尺寸，让首屏从一开始就是正常排版；前端随后会用真实尺寸覆盖。
-	_ = pty.Setsize(ptmx, &pty.Winsize{Rows: 30, Cols: 100})
 
 	done := make(chan struct{})
 	go func() { s.pumpPTYToWS(ptmx); close(done) }()

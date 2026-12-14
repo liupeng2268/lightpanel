@@ -1,5 +1,8 @@
 // 终端页：xterm.js 接 /terminal/ws。
-// 后端 PTY 初始窗口是 0x0，依赖 onopen 后立刻发一次 resize 才有正常尺寸；
+// 建连时序很关键：必须先用 fit() 量出真实 rows/cols，再把尺寸放进 query 建 WebSocket。
+// 后端用 pty.StartWithSize 按该尺寸启动 shell，shell 第一次打印提示符就按正确宽度排版。
+// 反之（先按猜测尺寸启动、再靠 resize 纠正）会在窄屏上让提示符折行且重绘残留，
+// 表现为「提示符显示两遍」——这是手机/窄容器专有的问题，宽屏上看不出来。
 // PTY 输出走二进制帧（可能含非法 UTF-8），错误走 \x00err\x00 前缀的文本帧。
 (() => {
  'use strict';
@@ -17,17 +20,27 @@
  const fit = new window.FitAddon.FitAddon();
  term.loadAddon(fit);
  term.open(host);
- fit.fit();
+ fit.fit(); // 先测一次拿到初始值，字体就绪后建连前会再测一次
 
- const wsProto = location.protocol === 'https:' ? 'wss://' : 'ws://';
- const ws = new WebSocket(wsProto + location.host + '/terminal/ws');
- ws.binaryType = 'arraybuffer';
+ let ws = null;
+ let lastRows = 0;
+ let lastCols = 0;
 
- // 发送窗口尺寸；rows/cols 只有在 fit 之后才是真实值
+ // 建连 URL 带上真实尺寸。rows/cols 为 0 时后端会回退到保守默认值（24x80）。
+ function buildURL() {
+  const wsProto = location.protocol === 'https:' ? 'wss://' : 'ws://';
+  const r = term.rows > 0 ? term.rows : 0;
+  const c = term.cols > 0 ? term.cols : 0;
+  return wsProto + location.host + '/terminal/ws?rows=' + r + '&cols=' + c;
+ }
+
+ // 发送窗口尺寸；只有 rows/cols 确实变化时才发，避免无意义的 TIOCSWINSZ + SIGWINCH 重绘。
  function sendResize() {
-  if (ws.readyState === WebSocket.OPEN) {
-   ws.send(JSON.stringify({ type: 'resize', rows: term.rows, cols: term.cols }));
-  }
+  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+  if (term.rows === lastRows && term.cols === lastCols) return;
+  lastRows = term.rows;
+  lastCols = term.cols;
+  ws.send(JSON.stringify({ type: 'resize', rows: term.rows, cols: term.cols }));
  }
 
  // 重新测量并同步尺寸。
@@ -39,11 +52,18 @@
   sendResize();
  }
 
- ws.onopen = () => { setStatus('已连接'); sendResize(); };
- ws.onclose = () => setStatus('连接已断开');
- ws.onerror = () => setStatus('连接出错');
+ function connect() {
+  if (ws) return; // 只连一次：超时兜底与 fonts.ready 可能都触发
+  ws = new WebSocket(buildURL());
+  ws.binaryType = 'arraybuffer';
 
- ws.onmessage = ev => {
+  ws.onopen = () => { setStatus('已连接'); sendResize(); };
+  ws.onclose = () => setStatus('连接已断开');
+  ws.onerror = () => setStatus('连接出错');
+  ws.onmessage = onMessage;
+ }
+
+ function onMessage(ev) {
   if (typeof ev.data === 'string') {
    // 文本帧只有错误控制消息，前缀 \x00err\x00 后跟原因
    if (ev.data.charCodeAt(0) === 0 && ev.data.slice(1, 4) === 'err' && ev.data.charCodeAt(4) === 0) {
@@ -56,19 +76,25 @@
   // 二进制帧：PTY 原始输出，xterm 接受 Uint8Array
   if (ev.data instanceof ArrayBuffer) term.write(new Uint8Array(ev.data));
   else term.write(ev.data);
- };
+ }
 
  // 用户键入：连接可用才发，避免 closed 后静默丢数据
- term.onData(data => { if (ws.readyState === WebSocket.OPEN) ws.send(data); });
+ term.onData(data => { if (ws && ws.readyState === WebSocket.OPEN) ws.send(data); });
 
- // 浏览器窗口变化：重算尺寸后把新 rows/cols 同步给 PTY
+ // 浏览器窗口变化：重算尺寸后把新 rows/cols 同步给 PTY（旋屏、地址栏收放、软键盘）
  window.addEventListener('resize', () => { refit(); });
 
- // 字体加载完成后重新 fit：xterm 的字符宽度测量依赖实际字体，
- // 回退字体与真实字体宽度不同会让 cols 偏差，进而导致光标列错位。
- if (document.fonts && document.fonts.ready) {
-  document.fonts.ready.then(() => { refit(); }).catch(() => {});
- }
+ // 等字体就绪再建连，保证本次测得的 cols 是真实字体下的宽度。
+ // 兜底超时：字体事件异常时不至于永远不连接。
+ const fontsReady = (document.fonts && document.fonts.ready)
+  ? Promise.resolve(document.fonts.ready).catch(() => {})
+  : Promise.resolve();
+ const timeout = new Promise(resolve => setTimeout(resolve, 1500));
+ Promise.race([fontsReady, timeout]).then(() => {
+  fit.fit();
+  // 让布局稳定后再建连，避免刚 fit 完尺寸又变
+  requestAnimationFrame(() => { fit.fit(); connect(); });
+ });
 
  // ---------- 剪贴板 ----------
  // 背景：xterm 默认只给 Ctrl+Shift+C / Ctrl+Shift+V，而 Ctrl+C 是 SIGINT（中断命令），
