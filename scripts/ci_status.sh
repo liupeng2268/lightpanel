@@ -67,18 +67,24 @@ trap 'find "$TMP" -mindepth 1 -delete 2>/dev/null; rmdir "$TMP" 2>/dev/null' EXI
 
 DEADLINE=$(( $(date +%s) + WAIT_SEC ))
 while :; do
-  if ! fetch_run; then
-    echo "查不到 $REF 的 CI 记录（未触发？API 失败？）" >&2
-    exit 3
-  fi
-  [ -n "$RUN_ID" ] || { echo "查不到 $REF 的 CI 记录（可能还没触发）" >&2; exit 3; }
+  RUN_ID=""; STATUS=""; CONCLUSION=""; URL=""
+  fetch_run || true
+  if [ -n "$RUN_ID" ] && [ "$STATUS" = "completed" ]; then break; fi
 
-  if [ "$STATUS" = "completed" ]; then break; fi
   if [ "$(date +%s)" -ge "$DEADLINE" ]; then
+    if [ -z "$RUN_ID" ]; then
+      echo "查不到 $REF 的 CI 记录（未触发或 API 失败）" >&2
+      exit 3
+    fi
     echo "CI 仍在 $STATUS（已等 ${WAIT_SEC}s）：$URL"
     exit 2
   fi
-  printf '  ... CI %s，等待中\n' "$STATUS"
+
+  if [ -z "$RUN_ID" ]; then
+    printf '  ... 尚无 CI 记录（推送后 GitHub 需几秒注册），等待中\n'
+  else
+    printf '  ... CI %s，等待中\n' "$STATUS"
+  fi
   sleep 10
 done
 
