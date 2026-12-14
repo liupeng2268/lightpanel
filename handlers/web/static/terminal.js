@@ -57,4 +57,85 @@
   fit.fit();
   sendResize();
  });
+
+ // ---------- 剪贴板 ----------
+ // 背景：xterm 默认只给 Ctrl+Shift+C / Ctrl+Shift+V，而 Ctrl+C 是 SIGINT（中断命令），
+ // 所以用户会觉得"终端不能复制粘贴"。这里补主流终端的交互：
+ //   Ctrl+C 有选区 → 复制；无选区 → 保持中断语义
+ //   Ctrl+V / Ctrl+Shift+V → 粘贴
+ //   右键 → 有选区复制、无选区粘贴（触屏设备除外，见下）
+ const isCoarsePointer = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+
+ // navigator.clipboard 只在安全上下文（https / localhost）可用；
+ // 其余情形（如 http 直连内网 IP）回落到 execCommand。
+ function copySelection() {
+  const text = term.getSelection();
+  if (!text) return false;
+  if (navigator.clipboard && window.isSecureContext) {
+   navigator.clipboard.writeText(text).then(
+    () => setStatus('已复制 ' + text.length + ' 字符'),
+    err => setStatus('复制失败：' + (err && err.message ? err.message : '浏览器拒绝'))
+   );
+   return true;
+  }
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.position = 'fixed';
+  ta.style.top = '-1000px';
+  document.body.appendChild(ta);
+  ta.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+  document.body.removeChild(ta);
+  setStatus(ok ? '已复制 ' + text.length + ' 字符' : '复制失败：浏览器拒绝');
+  return ok;
+ }
+
+ // 粘贴走 term.paste 而不是直接 ws.send：shell 开启 bracketed-paste 时
+ // xterm 会包上 \x1b[200~，多行内容不会逐行立即执行，避免误触危险命令。
+ function pasteFromClipboard() {
+  if (!(navigator.clipboard && navigator.clipboard.readText)) {
+   setStatus('浏览器不允许读取剪贴板，请用 Ctrl+Shift+V');
+   return;
+  }
+  navigator.clipboard.readText().then(text => {
+   if (!text) return;
+   term.paste(text);
+   setStatus('已粘贴 ' + text.length + ' 字符');
+  }).catch(err => {
+   setStatus('粘贴被拒绝：' + (err && err.message ? err.message : '需要授予剪贴板权限') + '（可改用 Ctrl+Shift+V）');
+  });
+ }
+
+ // attachCustomKeyEventHandler 返回 false = 不由 xterm 处理该事件。
+ // 注意必须同时 preventDefault，否则 Ctrl+V 会再走一次浏览器原生粘贴造成重复。
+ term.attachCustomKeyEventHandler(ev => {
+  if (ev.type !== 'keydown') return true;
+  const pureCtrl = ev.ctrlKey && !ev.altKey && !ev.metaKey && !ev.shiftKey;
+  if (pureCtrl && (ev.code === 'KeyC' || ev.key === 'c' || ev.key === 'C')) {
+   if (term.hasSelection()) {
+    ev.preventDefault();
+    copySelection();
+    return false;
+   }
+   return true; // 无选区：交给终端发 \x03（SIGINT）
+  }
+  if (pureCtrl && (ev.code === 'KeyV' || ev.key === 'v' || ev.key === 'V')) {
+   ev.preventDefault();
+   pasteFromClipboard();
+   return false;
+  }
+  return true;
+ });
+
+ // 右键菜单：桌面端接管，触屏设备不接管（长按通常是想选词，
+ // 抢了 contextmenu 反而会让系统菜单消失、无法选中复制）。
+ if (!isCoarsePointer) {
+  host.addEventListener('contextmenu', ev => {
+   ev.preventDefault();
+   if (term.hasSelection()) copySelection();
+   else pasteFromClipboard();
+  });
+ }
 })();
