@@ -50,11 +50,21 @@ jobs:
 
       # lint 基线为 0 告警（2026-12-13 达成，配置见 .golangci.yml）。
       # 只在 amd64 上跑一次：lint 结果与架构无关，矩阵里重复跑纯浪费时间。
+      #
+      # install-mode 必须是 goinstall（2026-12-14 修）：
+      # golangci-lint 拒绝在「编译用 Go 版本低于 go.mod 目标版本」的二进制上加载配置
+      # （报 `can't load config: the Go language version (go1.24) used to build
+      # golangci-lint is lower than the targeted Go version (1.25.0)`）。
+      # 官方 release 的 v2.1.6 二进制是用 go1.24 编的，而本项目 go.mod 是 go 1.25.0
+      # → binary 模式必然失败（alt.13 起红了 6 次无人察觉，本地构建却因本地 lint
+      # 恰好是 go1.25 编的而一直通过）。goinstall 用 runner 的 Go 从源码编译，
+      # 版本号仍钉在 v2.1.6 与本地一致，从此不会再出现这种不匹配。
       - name: golangci-lint
         if: matrix.target.arch == 'amd64'
         uses: golangci/golangci-lint-action@v8
         with:
           version: v2.1.6
+          install-mode: goinstall
           args: --timeout 5m
 
       - name: go test
