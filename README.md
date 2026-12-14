@@ -184,7 +184,7 @@ handlers/
     templates/          # 页面模板（index / system / login …）
     static/             # panel.css、apps.js 等静态资源
 docs/
-  项目规范.md           # A~F 六域 31 条工程约束（最高约束）
+  项目规范.md           # A~F 六域 33 条工程约束（最高约束）
   依赖许可证清单.md      # D5 落地：随产物分发的依赖与许可证义务
   部署与回滚验证清单.md   # E1~E5 落地：部署/回滚后的逐项验收
 scripts/
