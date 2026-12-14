@@ -2,6 +2,26 @@
 
 版本格式遵循 `docs/项目规范.md` 条款 C2：`v<上游基线>-alt.<N>`。每个版本段与 git tag 一一对应（F4）。
 
+## [v1.3.2-alt.16] - 2026-12-14
+
+**上游基线**：`v1.3.2` = `4135bab`
+
+### 变更
+
+- **终端补复制粘贴交互**（`handlers/web/static/terminal.js`）：此前只依赖 xterm 默认行为——`Ctrl+Shift+C/V` 能复制粘贴但没人知道，而 `Ctrl+C` 是 SIGINT，用户体感就是"终端不能复制"。
+  - `Ctrl+C` 有选区 → 复制并吞掉事件（不发中断）；无选区 → 保持原语义发 `\x03`
+  - `Ctrl+V` → 读剪贴板并经 `term.paste()` 写入（保留 bracketed-paste 保护，多行不会逐行立即执行）
+  - 右键 → 有选区复制、无选区粘贴；**触屏设备不接管**（长按通常是选词，抢 contextmenu 会让系统菜单消失）
+  - `navigator.clipboard` 仅在安全上下文可用，非 https / 非 localhost 时回落到 `execCommand('copy')`
+- **沙盒 `.bashrc` 增彩色输出**（配置改动，不在二进制内）：`ls`/`ll`/`la`/`l`/`grep`/`egrep`/`fgrep` 颜色别名 + 彩色提示符（绿用户名、蓝路径），整体包在 `[ -n "$PS1" ]` 里，非交互场景（watchdog、脚本、非 tty）不生效，避免影响自动化解析。
+
+### 说明
+
+- **"语法高亮"在终端里不是可选项而是配置项**：终端显示 PTY 原始字节流，颜色由程序自己用 ANSI 转义序列控制，面板无法"给终端加高亮"。实测沙盒原本是纯黑白（`TERM=xterm-256color` 已设但 `.bashrc` 无颜色别名、提示符走非彩色分支）。本次按最小代价方案落地 ANSI 彩色；若需"输入行实时高亮"（fish 风格）必须装 zsh + `zsh-syntax-highlighting`，属改运行环境，本次未做。
+- **端到端实测**（沙盒）：`ls --color=auto /` 经 WS 回包 472 字节、含 30 个 `ESC[` 序列、目录蓝色 `ESC[01;34m` 与提示符绿色 `ESC[01;32m` 均到达前端；bracketed paste 已由 bash 开启（`ESC[?2004h`）。
+- **`.bashrc` 改动可回滚**：备份 `/root/.bashrc.bak-20261214-030957`，追加段自带结束标记，删除即恢复。首段的 `ALTARE_WATCHDOG_HOOK` 未动。
+- **静态资源指纹自动失效**：`terminal.js` 内容变化后 `{{asset}}` 指纹由 `497b129cabec` 变为 `7f09434c6a5d`，Cloudflare 与浏览器不会复用旧脚本。
+
 ## [v1.3.2-alt.15] - 2026-12-14
 
 **上游基线**：`v1.3.2` = `4135bab`
