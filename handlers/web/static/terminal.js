@@ -30,6 +30,15 @@
   }
  }
 
+ // 重新测量并同步尺寸。
+ // 字体未就绪时 fit() 按回退字体估字符宽度，cols 会偏大：PTY 按偏大的列数排版，
+ // 而 xterm 实际渲染宽度更窄，光标就会落在与可见文本不一致的列上（表现为
+ // 光标停在提示符中间/井号前一格）。所以字体就绪后必须再 fit 一次。
+ function refit() {
+  fit.fit();
+  sendResize();
+ }
+
  ws.onopen = () => { setStatus('已连接'); sendResize(); };
  ws.onclose = () => setStatus('连接已断开');
  ws.onerror = () => setStatus('连接出错');
@@ -53,10 +62,13 @@
  term.onData(data => { if (ws.readyState === WebSocket.OPEN) ws.send(data); });
 
  // 浏览器窗口变化：重算尺寸后把新 rows/cols 同步给 PTY
- window.addEventListener('resize', () => {
-  fit.fit();
-  sendResize();
- });
+ window.addEventListener('resize', () => { refit(); });
+
+ // 字体加载完成后重新 fit：xterm 的字符宽度测量依赖实际字体，
+ // 回退字体与真实字体宽度不同会让 cols 偏差，进而导致光标列错位。
+ if (document.fonts && document.fonts.ready) {
+  document.fonts.ready.then(() => { refit(); }).catch(() => {});
+ }
 
  // ---------- 剪贴板 ----------
  // 背景：xterm 默认只给 Ctrl+Shift+C / Ctrl+Shift+V，而 Ctrl+C 是 SIGINT（中断命令），

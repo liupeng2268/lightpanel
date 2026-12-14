@@ -93,8 +93,11 @@ func (s *terminalSession) run() {
 		_, _ = cmd.Process.Wait()
 	}()
 
-	// proot 沙盒初始窗口是 rows 0 cols 0，前端 onopen 后会发 resize。
-	// 这里不给默认尺寸，等前端 resize 消息再 TIOCSWINSZ。
+	// proot 沙盒的 PTY 初始尺寸是 rows 0 cols 0。bash 在这个尺寸下打印首屏
+	// 提示符会按异常列数排版（表现为光标停在提示符中间、与可见文本错位），
+	// 要等前端 resize 消息到达后才由 SIGWINCH 重绘纠正。
+	// 先给一个安全默认尺寸，让首屏从一开始就是正常排版；前端随后会用真实尺寸覆盖。
+	_ = pty.Setsize(ptmx, &pty.Winsize{Rows: 30, Cols: 100})
 
 	done := make(chan struct{})
 	go func() { s.pumpPTYToWS(ptmx); close(done) }()
