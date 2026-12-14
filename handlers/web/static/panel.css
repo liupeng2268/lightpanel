@@ -16,9 +16,25 @@
 
 /* 内置终端 */
 .terminal-host {
+  /* 用 dvh 跟随移动端动态视口（地址栏收放），dvh 不支持时回落 vh */
   height: calc(100vh - 12rem);
+  height: calc(100dvh - 12rem);
   min-height: 24rem;
   background: #1a1b26;
   border-radius: 0.5rem;
-  padding: 0.5rem;
+  /* 关键：padding 必须为 0。box-sizing: border-box 下 getComputedStyle(host).height
+     是「含 padding 的边框盒高度」，而 xterm FitAddon 拿它当可用高度、只扣 .xterm
+     自身的 padding。host 一旦有 padding，行数就会多算约一行，画布溢出底部——
+     表现为底部多一道黑带、下圆角被盖掉（上圆角正常）。内边距改到 .xterm 上。 */
+  padding: 0;
+  /* 子元素（画布/视口）一律裁到圆角内，避免任何溢出破坏圆角 */
+  overflow: hidden;
+}
+.terminal-host .xterm {
+  padding: 0.5rem; /* FitAddon 会读取 .xterm 的 padding 并从可用高度中扣除 */
+}
+/* xterm.css 把视口背景写死为 #000；改为透明，露出 host 的底色，
+   使屏幕区与外框同色（主题背景也在 terminal.js 里设成 #1a1b26） */
+.terminal-host .xterm-viewport {
+  background-color: transparent !important;
 }

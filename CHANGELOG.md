@@ -2,6 +2,22 @@
 
 版本格式遵循 `docs/项目规范.md` 条款 C2：`v<上游基线>-alt.<N>`。每个版本段与 git tag 一一对应（F4）。
 
+## [v1.3.2-alt.19] - 2026-12-15
+
+**上游基线**：`v1.3.2` = `4135bab`
+
+### 变更
+
+- **修终端黑框底部多一行 / 下圆角被盖**（用户反馈「黑窗口最下面是不是多了一行，没有上面圆润」）：
+  - `handlers/web/static/panel.css`：`.terminal-host` 的 `padding: 0.5rem` 改为 `padding: 0`，内边距移到 `.terminal-host .xterm { padding: 0.5rem }`；host 增 `overflow: hidden`；`.xterm-viewport` 背景改透明；高度补 `100dvh` 逐级回落。
+  - `handlers/web/static/terminal.js`：构造 Terminal 时设 `theme.background = '#1a1b26'`（与 host 底色一致），消除画布纯黑与外框的色差带。
+
+### 说明
+
+- **根因是 FitAddon 的量法与我们的 padding 位置冲突**：`getComputedStyle(host).height` 在 `box-sizing: border-box` 下返回**含 padding** 的边框盒高度，而 FitAddon 只扣 `.xterm` 自身的 padding（不扣 parent 的）。host 带 16px 上下 padding 时可用高度被高估 16px → 多算 1 行 → 画布溢出 1 行盖住底部 padding 与下圆角。顶部不受影响，所以只有底边显得不圆润。
+- **修复验证**：本地用同一组 CSS + xterm 5.3.0 / fit 0.8.0 做前后对比页截图，修复前 `rows=21`、修复后 `rows=20`，及底部色带与圆角差异肉眼可见。
+- **不改行为**：只是测量口径与配色统一，PTY 尺寸协议（alt.18 的 `?rows=&cols=`）不变。
+
 ## [v1.3.2-alt.18] - 2026-12-15
 
 **上游基线**：`v1.3.2` = `4135bab`

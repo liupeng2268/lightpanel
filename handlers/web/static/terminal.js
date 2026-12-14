@@ -16,7 +16,19 @@
   return;
  }
 
- const term = new window.Terminal({ cursorBlink: true, fontFamily: 'monospace', fontSize: 13 });
+ // 主题背景与 .terminal-host 同色（#1a1b26），让画布与容器底色一致：
+ // xterm 默认背景是纯黑 #000，与外框会在底部形成一条色差带（看起来像多了一行）。
+ const term = new window.Terminal({
+  cursorBlink: true,
+  fontFamily: 'monospace',
+  fontSize: 13,
+  theme: {
+   background: '#1a1b26',
+   foreground: '#e7eaf0',
+   cursor: '#e7eaf0',
+   selectionBackground: '#33467c',
+  },
+ });
  const fit = new window.FitAddon.FitAddon();
  term.loadAddon(fit);
  term.open(host);
