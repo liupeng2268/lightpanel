@@ -2,6 +2,23 @@
 
 版本格式遵循 `docs/项目规范.md` 条款 C2：`v<上游基线>-alt.<N>`。每个版本段与 git tag 一一对应（F4）。
 
+## [v1.3.2-alt.17] - 2026-12-14
+
+**上游基线**：`v1.3.2` = `4135bab`
+
+### 变更
+
+- **修终端首屏光标列错位**（用户反馈「刷新后首行光标在井号前面」）：
+  - 后端 `handlers/terminal_session.go`：`pty.Start()` 之后立即 `pty.Setsize(30×100)`，让 shell 从启动起就有可用列数，而不是等前端 resize。
+  - 前端 `handlers/web/static/terminal.js`：抽出 `refit()`，`document.fonts.ready` 后再 fit 一次并重发 resize；`window.resize` 也走 `refit()`。
+
+### 说明
+
+- **字节流本身是干净的**：抓真实 PTY 输出，PS1 末尾为 `...amd64# `（`#` + 空格），全程无 `ESC[K` 清行、无列定位序列；新旧 PS1 对照结论一致。所以不是「终端输出错位」。
+- **根因在渲染侧列宽不一致**，两处叠加：① proot 沙盒 PTY 初始尺寸为 `rows 0 cols 0`，bash 在这个尺寸下启动时 readline 行宽计算失去意义，首屏提示符的光标列不可靠；② 前端 `term.open()` 后立刻 `fit.fit()`，若 WebFont 尚未测量完成，字符宽度按回退字体估算，cols 偏大 → PTY 与 xterm 的列数不一致。
+- **实测（沙盒，故意不发 resize）**：首屏提示符 89 字符、单行无折行；`stty size` 返回 `30 100`，证明后端默认尺寸先于 bash 排版生效。
+- 前端另加字体就绪后的 refit，属于 xterm.js 的既有最佳实践（字体宽度影响 cols 计算）。
+
 ## [v1.3.2-alt.16] - 2026-12-14
 
 **上游基线**：`v1.3.2` = `4135bab`
