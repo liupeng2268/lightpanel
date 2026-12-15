@@ -2,6 +2,21 @@
 
 版本格式遵循 `docs/项目规范.md` 条款 C2：`v<上游基线>-alt.<N>`。每个版本段与 git tag 一一对应（F4）。
 
+## [v1.3.2-alt.22] - 2026-12-15
+
+**上游基线**：`v1.3.2` = `4135bab`
+
+### 变更
+
+- **容器信息卡补充「面板版本」「运行时长」**（老板要求）：
+  - `handlers/container_info.go`：`containerInfo` 新增 `PanelVersion`（取 `-ldflags` 注入的 `config.Version`，不用源码里的陈旧占位常量）与 `PanelUptime`；新增 `panelStartedAt`（包初始化时刻）与 `formatPanelUptime()`（`N天M时 / N时M分 / N分 / N秒`，与首页运行时间同风格）；版本为空时回落「—」。
+  - `handlers/web/templates/system.html`：字段网格改 `minmax(160px,1fr)` 以 5 列 × 2 行容纳 10 个字段；脚注改为说明「运行时长」为面板进程自身已运行时长（受限沙盒读不到容器启动时间）。
+  - `handlers/container_info_test.go`：新增 2 个测试（分档边界 9 例含负值回落 0 秒；版本取 `config.Version` 且运行时长非空）。
+
+### 说明
+
+- **运行时长不用 `/proc/uptime`**：受限容器里那是宿主已运行时间（实测 12.6 天，而容器当天重启过），与面板进程无关。改为记录面板进程启动时刻再取差值，口径在卡片脚注写明。
+
 ## [v1.3.2-alt.21] - 2026-12-15
 
 **上游基线**：`v1.3.2` = `4135bab`

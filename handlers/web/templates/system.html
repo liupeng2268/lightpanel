@@ -38,21 +38,23 @@
 <div class="glass" style="padding:1rem;margin-bottom:1rem">
 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.6rem">
 <h3 style="font-size:0.9rem;font-weight:600;color:var(--text)"><i class="fa-solid fa-box" style="color:#38bdf8;margin-right:0.3rem"></i>容器信息</h3>
-<span style="font-size:0.7rem;color:var(--text2)">仅容器视角 · 不含宿主信息 · 页面加载时读取一次</span>
+<span style="font-size:0.7rem;color:var(--text2)">容器视角 · 不含宿主信息 · 页面加载时读取一次</span>
 </div>
 {{if .CtrInfo.Detected}}
-<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:0.6rem 1.2rem">
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:0.6rem 1.2rem">
 <div><div style="font-size:0.7rem;color:var(--text2)">容器 ID</div><div style="font-size:0.82rem;color:var(--text);font-family:monospace">{{.CtrInfo.ID}}</div></div>
-<div><div style="font-size:0.7rem;color:var(--text2)">镜像系统</div><div style="font-size:0.82rem;color:var(--text)">{{.CtrInfo.ImageOS}} <span style="color:var(--text2);font-size:0.68rem">（镜像层声明）</span></div></div>
+<div><div style="font-size:0.7rem;color:var(--text2)">镜像系统</div><div style="font-size:0.82rem;color:var(--text)">{{.CtrInfo.ImageOS}}<div style="color:var(--text2);font-size:0.68rem">（镜像层声明）</div></div></div>
 <div><div style="font-size:0.7rem;color:var(--text2)">内核 / 架构</div><div style="font-size:0.82rem;color:var(--text)">{{.CtrInfo.Kernel}} · {{.CtrInfo.Arch}}</div></div>
 <div><div style="font-size:0.7rem;color:var(--text2)">容器 IP</div><div style="font-size:0.82rem;color:var(--text);font-family:monospace">{{.CtrInfo.Address}}</div></div>
 <div><div style="font-size:0.7rem;color:var(--text2)">cgroup 版本</div><div style="font-size:0.82rem;color:var(--text)">{{.CtrInfo.CgroupVer}}</div></div>
 <div><div style="font-size:0.7rem;color:var(--text2)">内存限额</div><div style="font-size:0.82rem;color:var(--text)">{{.CtrInfo.MemLimit}}</div></div>
 <div><div style="font-size:0.7rem;color:var(--text2)">CPU 配额</div><div style="font-size:0.82rem;color:var(--text)">{{.CtrInfo.CPUCores}}{{if ne .CtrInfo.CPUCores "不限"}} 核{{end}}</div></div>
 <div><div style="font-size:0.7rem;color:var(--text2)">PID 上限</div><div style="font-size:0.82rem;color:var(--text)">{{.CtrInfo.PidsLimit}}</div></div>
+<div><div style="font-size:0.7rem;color:var(--text2)">面板版本</div><div style="font-size:0.82rem;color:var(--text);font-family:monospace">{{.CtrInfo.PanelVersion}}</div></div>
+<div><div style="font-size:0.7rem;color:var(--text2)">运行时长</div><div style="font-size:0.82rem;color:var(--text)">{{.CtrInfo.PanelUptime}}</div></div>
 </div>
 {{if .CtrInfo.SourceNote}}<div style="font-size:0.7rem;color:var(--text2);margin-top:0.6rem">{{.CtrInfo.SourceNote}}</div>{{end}}
-<div style="font-size:0.7rem;color:var(--text2);margin-top:0.6rem">内核为容器实际运行的宿主内核（容器共享）；启动时间与运行时长在受限沙盒中读不到真实值，故不显示。</div>
+<div style="font-size:0.7rem;color:var(--text2);margin-top:0.6rem">内核为容器实际运行的宿主内核（容器共享）；受限沙盒读不到容器启动时间，故「运行时长」为面板进程自身已运行时长。</div>
 {{else}}
 <div style="font-size:0.8rem;color:var(--text2)">当前未检测到容器环境，此卡仅在容器内显示。</div>
 {{end}}
