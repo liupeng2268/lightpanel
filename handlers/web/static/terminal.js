@@ -70,8 +70,11 @@
   ws.binaryType = 'arraybuffer';
 
   ws.onopen = () => { setStatus('已连接'); sendResize(); };
-  ws.onclose = () => setStatus('连接已断开');
-  ws.onerror = () => setStatus('连接出错');
+  // 多会话下连接被拒绝，最可能是并发会话数已达上限（详见后端 terminalMaxSessions）。
+  // 注意：WS 握手失败时浏览器拿不到 HTTP 409 状态码，只能笼统触发 error/close，
+  // 所以文案要同时点明「会话上限」与「网络」两种可能，别再只写「已断开」让人误判。
+  ws.onclose = () => setStatus('连接已关闭 · 若会话已满（最多 5 个），请关闭其他终端页后刷新');
+  ws.onerror = () => setStatus('连接失败 · 请检查网络，或关闭其他终端页（最多 5 个会话）后重试');
   ws.onmessage = onMessage;
  }
 

@@ -2,6 +2,25 @@
 
 版本格式遵循 `docs/项目规范.md` 条款 C2：`v<上游基线>-alt.<N>`。每个版本段与 git tag 一一对应（F4）。
 
+## [v1.3.2-alt.20] - 2026-12-15
+
+**上游基线**：`v1.3.2` = `4135bab`
+
+### 变更
+
+- **终端改为多会话**（用户反馈「电脑端下面总是已断开，刷新也不管用，偶尔能连上」）：
+  - `handlers/terminal_ws.go`：全局单槽 `current *websocket.Conn` 改为会话注册表 `map[*websocket.Conn]struct{}`，一条 WS 连接对应一个独立 PTY + shell；并发上限 `terminalMaxSessions = 5`，满员返回 409 并带明确文案；抽出 `reserveSessionSlot`/`commitSessionSlot`/`releaseSessionSlot`/`sessionSlotCount` 四个纯函数供测试。保留「先占位再 Upgrade」防并发超卖，释放只删自己那一条 key。
+  - `handlers/page_terminal.go` + `handlers/web/templates/terminal.html`：状态行由「单会话」改为「最多 {{.MaxSessions}} 个会话」。
+  - `handlers/web/templates/setting.html`：开关说明由「单会话」改为「最多 5 个并发会话」。
+  - `handlers/web/static/terminal.js`：`onclose`/`onerror` 文案点明会话上限与网络两种可能（WS 握手失败时浏览器拿不到 409 状态码，无法区分），不再只写「已断开」。
+
+### 说明
+
+- **根因是单会话守卫让多设备互相挤占**：alt.15 的终端是全局单会话，第二个连接直接 409。手机与电脑同时用终端时，谁占着槽另一个就只能反复「已断开」，刷新无用——只有对方释放后才连得上，表现为「偶尔能连上」。1Panel 的做法是每连接独立会话，本版对齐该模型。
+- **上限取值**：每条会话 = 一个 PTY + 一个 bash（实测约 3~8 MB RSS），5 个远低于容器内存限额；上限是防无节制开会话吃满内存，不是单会话锁。
+- **测试**：新增 5 个纯内存测试——占满上限、释放后回收容量、释放只删自己、重复释放幂等、40 路并发抢位恰好成功 5 个（防超卖）。原 `TestTerminalWSRejectsNoSession`（401）保留。
+- **证据**：故障时刻隧道日志显示 `47×207`（电脑）与 `33×40`（手机）交替出现 101/409，确认互相挤占。
+
 ## [v1.3.2-alt.19] - 2026-12-15
 
 **上游基线**：`v1.3.2` = `4135bab`

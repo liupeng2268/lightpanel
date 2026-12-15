@@ -12,5 +12,6 @@ func terminalPage(w http.ResponseWriter, r *http.Request) {
 		"Topbar":          template.HTML(topbarHTML("终端")),
 		"TerminalEnabled": cfg.Enabled,
 		"IdleTimeoutSec":  cfg.IdleTimeoutSec,
+		"MaxSessions":     terminalMaxSessions,
 	})
 }

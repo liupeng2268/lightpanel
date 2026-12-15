@@ -18,7 +18,7 @@
 <div class="content">
 {{if .TerminalEnabled}}
 <div id="terminal-host" class="terminal-host"></div>
-<div class="metric-note" data-terminal-status>就绪 · 单会话 · 空闲 {{.IdleTimeoutSec}} 秒自动断开</div>
+<div class="metric-note" data-terminal-status>就绪 · 最多 {{.MaxSessions}} 个会话 · 空闲 {{.IdleTimeoutSec}} 秒自动断开</div>
 <!-- xterm.js 走 CDN（与 login.html 的 font-awesome 同法）：嵌入会让二进制膨胀约 300KB，
      且终端页只在开关打开时加载。FitAddon 的 UMD 全局是 window.FitAddon.FitAddon。 -->
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.min.css">
