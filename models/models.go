@@ -199,3 +199,35 @@ type TerminalConfig struct {
 	IdleTimeoutSec int  `json:"idle_timeout_sec"`
 	MaxOutputBytes int  `json:"max_output_bytes"`
 }
+
+// CronTask 是定时任务的定义。调度在面板进程内完成（不依赖 crond/systemd：
+// 受限沙盒 proot 下没有这些守护），任务表落盘以便重启后恢复。
+type CronTask struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Schedule   string `json:"schedule"` // 标准 5 段 cron：分 时 日 月 周
+	Command    string `json:"command"`
+	TimeoutSec int    `json:"timeout_sec"`
+	Enabled    bool   `json:"enabled"`
+	CreatedAt  int64  `json:"created_at"`
+	UpdatedAt  int64  `json:"updated_at"`
+
+	// 以下为最近一次执行结果，由调度器维护；NextRunAt 为下次触发时刻（unix 秒）。
+	LastRunAt  int64  `json:"last_run_at,omitempty"`
+	LastStatus string `json:"last_status,omitempty"` // 成功 / 失败 / 运行中
+	LastExit   int    `json:"last_exit,omitempty"`
+	LastDurSec int64  `json:"last_dur_sec,omitempty"`
+	NextRunAt  int64  `json:"next_run_at,omitempty"`
+}
+
+// CronRun 是单次执行的日志摘要，供页面展示与日志抽屉。
+type CronRun struct {
+	TaskID    string `json:"task_id"`
+	TaskName  string `json:"task_name"`
+	StartedAt int64  `json:"started_at"`
+	Duration  int64  `json:"duration_sec"`
+	ExitCode  int    `json:"exit_code"`
+	Status    string `json:"status"`
+	Output    string `json:"output"`
+	Truncated bool   `json:"truncated"`
+}

@@ -1,0 +1,110 @@
+{{define "cron"}}<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<link rel="stylesheet" href="{{asset "panel.css"}}">
+<script src="{{asset "shell.js"}}"></script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>定时任务 - 朱雀面板</title>
+<style>
+{{template "layout_css" .}}
+.cron-item{display:flex;flex-direction:column;gap:0.6rem;padding:1rem 1.1rem}
+.cron-item .row1{display:flex;align-items:center;gap:0.6rem;flex-wrap:wrap}
+.cron-item .row2{display:flex;align-items:center;gap:0.4rem;flex-wrap:wrap;font-size:0.72rem;color:var(--text2)}
+.cron-item .row3{display:flex;gap:0.3rem;flex-wrap:wrap}
+.cron-item .cmd{font:11px/1.6 Consolas,monospace;color:var(--text2);word-break:break-all;max-height:2.6em;overflow:hidden}
+.cron-next{font-variant-numeric:tabular-nums}
+.schedule-input{display:flex;gap:0.4rem;flex-wrap:wrap;align-items:center}
+.schedule-input .input{max-width:220px}
+.preset-btn{padding:0.35rem 0.6rem;font-size:0.68rem}
+.log-item{padding:0.6rem 0.7rem;border:1px solid var(--border);border-radius:7px;margin-bottom:0.5rem;cursor:pointer}
+.log-item:hover{background:var(--card-h)}
+.log-item.selected{border-color:var(--accent)}
+.log-out{font:11px/1.6 Consolas,monospace;white-space:pre-wrap;word-break:break-all;background:var(--input-bg);border:1px solid var(--input-b);border-radius:7px;padding:0.7rem;max-height:260px;overflow:auto;margin-top:0.5rem}
+</style>
+</head>
+<body>
+<div class="bg-layer"{{if getBgUrl}} style="background-image:url('{{getBgUrl}}')"{{end}}></div>
+{{.Sidebar}}
+<div class="main">
+{{.Topbar}}
+<div class="content">
+<div class="workspace-heading">
+<div><div class="eyebrow">SCHEDULE / CRON</div><h1>定时任务</h1><p>按 cron 表达式周期性执行命令。调度在面板进程内完成，无需 crond / systemd。</p></div>
+<div class="heading-actions"><button class="btn btn-primary" id="newTaskBtn"><i class="fa-solid fa-plus"></i> 新建任务</button></div>
+</div>
+<div class="help-strip"><span>时间按<strong>服务器本地时间</strong>计算；面板停机期间错过的任务<strong>不补跑</strong>，直接从下一个周期继续。任务命令与内置终端同级（容器内任意命令）。</span></div>
+<div class="filter-tabs" role="tablist" aria-label="任务筛选" style="margin-bottom:0.8rem">
+<button class="filter-tab" role="tab" aria-selected="true" data-cron-filter="all">全部 <span id="cronCountAll"></span></button>
+<button class="filter-tab" role="tab" aria-selected="false" data-cron-filter="enabled">已启用 <span id="cronCountEnabled"></span></button>
+<button class="filter-tab" role="tab" aria-selected="false" data-cron-filter="disabled">已停用 <span id="cronCountDisabled"></span></button>
+<button class="filter-tab" role="tab" aria-selected="false" data-cron-filter="failed">最近失败 <span id="cronCountFailed"></span></button>
+</div>
+<div id="cronList" style="display:grid;gap:0.5rem">
+{{range .Tasks}}
+<div class="card cron-item" data-task-id="{{.ID}}" data-enabled="{{if .Enabled}}1{{else}}0{{end}}" data-failed="{{if eq .LastStatus "失败"}}1{{else}}0{{end}}">
+<div class="row1">
+<span style="font-size:0.9rem;font-weight:650;color:var(--text)">{{.Name}}</span>
+<span class="badge" style="background:rgba(59,130,246,0.1);color:#60a5fa;border:1px solid rgba(59,130,246,0.2)">{{.ScheduleText}}</span>
+{{if .Enabled}}<span class="badge badge-running">已启用</span>{{else}}<span class="badge badge-stopped">已停用</span>{{end}}
+{{if eq .LastStatus "运行中"}}<span class="badge" style="background:rgba(245,158,11,0.12);color:#f59e0b;border:1px solid rgba(245,158,11,0.25)">运行中</span>{{end}}
+</div>
+<div class="row2">
+<span>下次：<span class="cron-next" data-field="next">{{.NextRunText}}</span></span>
+<span>最近：<span data-field="last">{{.LastRunText}}</span></span>
+<span>超时 {{.TimeoutSec}} 秒</span>
+</div>
+<div class="cmd">{{.Command}}</div>
+<div class="row3">
+<button class="btn btn-success btn-sm" data-action="run"><i class="fa-solid fa-play"></i> 立即运行</button>
+<a class="btn btn-ghost btn-sm" data-action="logs"><i class="fa-solid fa-file-lines"></i> 日志</a>
+<button class="btn btn-ghost btn-sm" data-action="edit"><i class="fa-solid fa-pen"></i> 编辑</button>
+<label class="check-label" style="padding:0.4rem 0.6rem"><input type="checkbox" data-action="toggle" {{if .Enabled}}checked{{end}}> 启用</label>
+<button class="btn btn-danger btn-sm" data-action="delete"><i class="fa-solid fa-trash"></i> 删除</button>
+</div>
+</div>
+{{else}}
+<div class="empty-state card"><h3>还没有定时任务</h3><p>点击右上角「新建任务」，例如每天凌晨备份或每分钟探测服务。</p><button class="btn btn-primary" id="newTaskBtn2"><i class="fa-solid fa-plus"></i> 新建任务</button></div>
+{{end}}
+</div>
+</div>
+</div>
+
+<!-- 新建/编辑抽屉 -->
+<dialog class="drawer" id="taskDrawer" aria-label="任务表单">
+<div class="drawer-header"><h2 id="taskDrawerTitle">新建任务</h2><button class="btn btn-ghost btn-sm" data-close-drawer>关闭</button></div>
+<p class="drawer-description">cron 表达式为 5 段：分 时 日 月 周（<span style="font-family:monospace">分 时 日 月 周</span>）。支持 <span style="font-family:monospace">*/5</span>、<span style="font-family:monospace">1,15</span>、<span style="font-family:monospace">1-5/2</span>。</p>
+<form id="taskForm">
+<input type="hidden" name="id" value="">
+<div class="field">任务名称<div class="input"><input name="name" placeholder="例如：每日备份" required maxlength="64"></div></div>
+<div class="field">执行计划<div class="schedule-input">
+<input name="schedule" placeholder="*/5 * * * *" required class="input" style="max-width:220px">
+<button type="button" class="btn btn-ghost btn-sm preset-btn" data-preset="* * * * *">每分钟</button>
+<button type="button" class="btn btn-ghost btn-sm preset-btn" data-preset="0 * * * *">每小时</button>
+<button type="button" class="btn btn-ghost btn-sm preset-btn" data-preset="0 3 * * *">每天 03:00</button>
+<button type="button" class="btn btn-ghost btn-sm preset-btn" data-preset="30 4 * * 1">每周一 04:30</button>
+<span id="schedulePreview" style="font-size:0.72rem;color:var(--text2)"></span>
+</div></div>
+<div class="field">执行命令（bash）<div class="input" style="height:auto"><textarea name="command" rows="4" placeholder="tar -czf /path/backup.tar.gz /path/app" required></textarea></div></div>
+<div class="field">超时（秒，1-7200）<div class="input" style="max-width:140px"><input name="timeout_sec" type="number" min="1" max="7200" value="300"></div></div>
+<div class="heading-actions" style="margin-top:1rem">
+<button type="submit" class="btn btn-primary">保存任务</button>
+<button type="button" class="btn btn-ghost" data-close-drawer>取消</button>
+</div>
+</form>
+</dialog>
+
+<!-- 日志抽屉 -->
+<dialog class="drawer" id="logDrawer" aria-label="执行日志">
+<div class="drawer-header"><h2 id="logDrawerTitle">执行日志</h2><button class="btn btn-ghost btn-sm" data-close-drawer>关闭</button></div>
+<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.8rem">
+<span style="font-size:0.72rem;color:var(--text2)">最近 {{.Total}} 次执行（每任务保留 30 份）</span>
+<button class="btn btn-danger btn-sm" id="clearLogsBtn"><i class="fa-solid fa-trash"></i> 清空日志</button>
+</div>
+<div id="logList"></div>
+<div class="log-out" id="logOutput" style="display:none"></div>
+</dialog>
+{{template "layout_js" .}}
+<script src="{{asset "cron.js"}}"></script>
+</body>
+</html>{{end}}

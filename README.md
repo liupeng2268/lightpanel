@@ -1,10 +1,10 @@
-> **本地自维护分支 v1.3.2-alt.22**（基于上游 `v1.3.2` = `4135bab`）：开工前先读 [AGENTS.md](AGENTS.md) 与 [docs/项目规范.md](docs/项目规范.md)。版本变更见 [CHANGELOG.md](CHANGELOG.md)，历史加固说明见 [HARDENING.md](HARDENING.md)，界面重构说明见 [REFACTOR.md](REFACTOR.md)。**构建只走 `scripts/build.sh <ver>`，部署只走 `scripts/deploy.sh`**；本地改动未提交上游，下方"上游原版"命令不会取得本分支的改动。
+> **本地自维护分支 v1.3.2-alt.23**（基于上游 `v1.3.2` = `4135bab`）：开工前先读 [AGENTS.md](AGENTS.md) 与 [docs/项目规范.md](docs/项目规范.md)。版本变更见 [CHANGELOG.md](CHANGELOG.md)，历史加固说明见 [HARDENING.md](HARDENING.md)，界面重构说明见 [REFACTOR.md](REFACTOR.md)。**构建只走 `scripts/build.sh <ver>`，部署只走 `scripts/deploy.sh`**；本地改动未提交上游，下方"上游原版"命令不会取得本分支的改动。
 
 <p align="center">
   <h1 align="center">🚀 朱雀面板 LightPanel</h1>
   <p align="center">一个极简的 Linux 服务器自部署二进制项目管理面板 | 单二进制 · 零依赖 · 无Docker</p>
   <p align="center">
-    <img src="https://img.shields.io/badge/version-v1.3.2--alt.22-blue.svg" alt="Version">
+    <img src="https://img.shields.io/badge/version-v1.3.2--alt.23-blue.svg" alt="Version">
     <img src="https://img.shields.io/badge/Go-1.25+-00ADD8.svg?logo=go" alt="Go">
     <img src="https://img.shields.io/badge/License-unspecified-lightgrey.svg" alt="License: 未声明">
     <img src="https://img.shields.io/badge/Platform-Linux%2FARM%2FOpenWrt-00ADD8.svg?logo=linux" alt="Platform">
@@ -48,6 +48,7 @@ LightPanel 朱雀面板彻底解决这个痛点：
 | 📥 **下载管理** | 异步下载、暂停/继续、断点续传、实时进度 |
 | 🛡️ **进程守护** | 启停/重启/删除、开机自启、崩溃自动重启（最多 3 次/5 分钟） |
 | 📝 **日志管理** | 自动轮转、按错误关键词过滤、一键清空 |
+| ⏰ **定时任务** | 标准 cron 表达式（分 时 日 月 周），进程内调度无需 crond；执行日志保留 30 份、手动运行、超时控制、重启恢复 |
 | 📊 **主机监控** | CPU/内存/磁盘/实时进程列表、进程管理 |
 | 📦 **容器视图** | 按 cgroup 采集容器自身限额与用量（内存/CPU/PIDs）、磁盘配额注入、PSI 内存压力 |
 | 🔍 **启动失败检测** | 自动分析日志，提示缺失依赖 |
@@ -103,11 +104,11 @@ git clone -b mybase https://github.com/liupeng2268/lightpanel.git
 cd lightpanel
 
 # 构建：vet → test → 交叉编译 → 可复现打包 → sha256（规范 C4/C5 的唯一产物出口）
-bash scripts/build.sh v1.3.2-alt.22            # 默认 linux/amd64
-bash scripts/build.sh v1.3.2-alt.22 linux arm64
+bash scripts/build.sh v1.3.2-alt.23            # 默认 linux/amd64
+bash scripts/build.sh v1.3.2-alt.23 linux arm64
 
 # 部署：双向 sha256 + 自动备份 + 失败回滚 + /health 版本探活
-bash scripts/deploy.sh <host> <port> dist/lightpanel-v1.3.2-alt.22-linux-amd64.tar.gz
+bash scripts/deploy.sh <host> <port> dist/lightpanel-v1.3.2-alt.23-linux-amd64.tar.gz
 ```
 
 > 不要手工 `go build` 发布：版本号只由 `-ldflags` 注入，手工编译会显示源码里的陈旧常量 `v1.3.1-hardened`（规范 C1）。

@@ -2,6 +2,26 @@
 
 版本格式遵循 `docs/项目规范.md` 条款 C2：`v<上游基线>-alt.<N>`。每个版本段与 git tag 一一对应（F4）。
 
+## [v1.3.2-alt.23] - 2026-12-16
+
+**上游基线**：`v1.3.2` = `4135bab`
+
+### 变更
+
+- **定时任务（Cron）模块上线**（T1，Baihu 能力内化第一项）：
+  - `handlers/cron.go`：完整调度模块——标准 5 段 cron 表达式解析（`*`/`a-b`/`a-b/n`/`*/n`/`a,b,c`）、`nextCronRun` 下次触发计算（8 年搜索上限，覆盖 2 月 29 日）、`describeSchedule` 中文说明（每分钟/每小时整点/每 N 分钟/每天/每周/每月，具体模式先于通用判断）；任务表落盘 `config/cron_tasks.json`，重启后 `recoverCronTasks` 重算 `NextRunAt`，**停机期间错过的任务不补跑**（避免重启雪崩）；执行复用 `shellCommand`（bash -c + 独立进程组，超时杀整组）；日志落盘 `config/cron_logs/<id>/`（`.log` + `.meta.json` 两份），单份 64KB 封顶、每任务保留 30 份，保护容器磁盘配额；同任务串行（`claimCronTask` 占槽，手动与调度互斥，执行中禁止改/删）；`RunHook("cron_done")` 为通知告警（T2）留接口。
+  - `handlers/page_cron.go` + `handlers/web/templates/cron.html` + `handlers/web/static/cron.js`：`/cron` 页——卡片式任务列表（名称/计划中文说明/启用态/下次/最近/超时/命令）、筛选（全部/已启用/已停用/最近失败）、新建/编辑抽屉（cron 预设按钮 + 输入即预览「下次运行」）、日志抽屉（最近 30 次、点击看输出、清空日志）、5 秒局部刷新（事件委托，重建不丢状态）。
+  - `handlers/routes.go`：注册 `/cron` 与 9 条 API（写操作走 `authWithCSRF`）；`handlers/tpl_helpers.go`：侧栏加「定时任务」入口。
+  - `config/config.go`：`ConfigCron`、`CronLogsDir` 两个路径常量；`models/models.go`：`CronTask`/`CronRun`。
+  - 测试：`cron_next_test.go`（表达式解析 13 例、nextRun 常用/2 月 29 日/非法、describeSchedule 8 例、formatDuration）、`cron_handler_test.go`（创建校验、真跑 echo 落盘、重叠拒绝、停用不跑/启用触发、重启恢复重算、删除连带清日志）、`cron_page_test.go`（页面渲染/空态/预览 API/未知任务 404）。**过程中修掉两个真缺陷**：`saveCronTasks` 在持锁时被调用自死锁（拆出 `saveCronTasksLocked`）；`apiCronRun` 占槽与解锁顺序颠倒导致死锁。
+  - 部署后人工验证（B4）：沙盒实际建任务 → 手动运行 → 日志抽屉显示输出 → 等调度到点自动触发 → 重启面板后任务仍在且 `NextRunAt` 重算。
+
+### 说明
+
+- **为什么进程内调度**：受限沙盒（proot）没有 crond/systemd，外部守护方案不可用；面板进程退出即停，任务表落盘保证重启恢复。
+- **为什么不补跑**：面板停机期间到点的任务若补跑，可能重启瞬间并发雪崩（几十个任务同时触发）；直接跳到下一周期更符合「定时」语义。
+- **与常驻应用的边界**：定时任务是「一次性命令」实体，应用是「常驻进程」实体，两者分开管理，互不影响。
+
 ## [v1.3.2-alt.22] - 2026-12-15
 
 **上游基线**：`v1.3.2` = `4135bab`

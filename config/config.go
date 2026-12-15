@@ -18,6 +18,8 @@ var (
 	ConfigDl   = ConfigDir + "/downloads.json"
 	ConfigSys        = ConfigDir + "/system.json"
 	ConfigTerminal   = ConfigDir + "/terminal.json"
+	ConfigCron       = ConfigDir + "/cron_tasks.json"
+	CronLogsDir      = ConfigDir + "/cron_logs"
 
 	MaxLogLen          = 102400
 	MaxDownBytes       = 500 * 1024 * 1024

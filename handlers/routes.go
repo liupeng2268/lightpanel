@@ -96,6 +96,17 @@ func SetupRoutes() {
 	mux.HandleFunc("/analyze", auth(scriptAnalyzePage))
 	mux.HandleFunc("/api/analyze", auth(analyzeScriptHandler))
 	mux.HandleFunc("/api/updates", auth(apiCheckUpdates))
+	// 定时任务（alt.23）：页面 + JSON API；写操作走 authWithCSRF。
+	mux.HandleFunc("/cron", auth(cronPage))
+	mux.HandleFunc("/api/cron", auth(apiCronList))
+	mux.HandleFunc("/api/cron/preview", auth(apiCronPreview))
+	mux.HandleFunc("/api/cron/create", authWithCSRF(apiCronCreate))
+	mux.HandleFunc("/api/cron/update", authWithCSRF(apiCronUpdate))
+	mux.HandleFunc("/api/cron/toggle", authWithCSRF(apiCronToggle))
+	mux.HandleFunc("/api/cron/run", authWithCSRF(apiCronRun))
+	mux.HandleFunc("/api/cron/delete", authWithCSRF(apiCronDelete))
+	mux.HandleFunc("/api/cron/logs/", auth(apiCronLogs))
+	mux.HandleFunc("/api/cron/logs/clear/", authWithCSRF(apiCronClearLogs))
 
 	http.Handle("/", mux)
 }
@@ -104,6 +115,8 @@ func ListenAndServe() error {
 	go func() {
 		time.Sleep(500 * time.Millisecond)
 		autoStartApps()
+		// 定时任务调度器：进程内 tick，受限沙盒无 crond/systemd（alt.23）。
+		startCronScheduler()
 	}()
 
 	srv := &http.Server{
