@@ -2,6 +2,24 @@
 
 版本格式遵循 `docs/项目规范.md` 条款 C2：`v<上游基线>-alt.<N>`。每个版本段与 git tag 一一对应（F4）。
 
+## [v1.3.2-alt.21] - 2026-12-15
+
+**上游基线**：`v1.3.2` = `4135bab`
+
+### 变更
+
+- **系统监控页新增容器信息卡**（老板问「1Panel 的系统信息卡能做吗，放哪个页面」）：
+  - `handlers/container_info.go`：新增 `containerInfo` 与 `buildContainerInfo()`，只采集容器视角字段——容器 ID、镜像系统（标注"镜像层声明"）、内核/架构、容器 IP、`cgroup` 版本；限额文案复用同一次采集的 `containerView`（内存限额 / CPU 配额 / PID 上限），不重复跑 cgroup 采集。读不到的字段回落「—」。
+  - `handlers/page_dashboard.go`：`systemPage` 传入 `CtrInfo`，卡片是静态的，不进 `/api/system` 的 5 秒轮询。
+  - `handlers/web/templates/system.html`：进程列表上方加卡片，标注"仅容器视角·不含宿主信息"，并说明内核共享与启动时间不显示的原因。
+  - `handlers/container_info_test.go`：4 个测试（首行读取、字段复用 view、空值回落、跳过回环 IP）。
+
+### 说明
+
+- **不照搬 1Panel 的系统信息卡**：1Panel 读的是宿主机身份，我们跑在受限容器里，同样字段实测自相矛盾——`hostname`=容器 ID `7074910351f2`、`/etc/hostname`=`sandbox`、`/etc/os-release`=Ubuntu 26.04.1 而 `uname -r`=deb13 内核。照搬会拼出一张「Ubuntu 跑 Debian 内核」的假卡。
+- **启动时间 / 运行时间刻意不采集**：proot 沙盒下 `/proc/uptime`（12.6 天）与 PID 1 `starttime` 都是宿主的，而容器当天才重启过，读出来就是假数字。按项目"不显示假数字"口径直接省略，并在卡片注明原因。
+- **放系统监控页而非首页**：首页是"应用管理"且已有两排资源卡；`/system` 本身回答"这台机器怎么样"且已有主机/容器视图来源标注，身份卡延续同一口径、垫在进程列表上方不挤占主指标。
+
 ## [v1.3.2-alt.20] - 2026-12-15
 
 **上游基线**：`v1.3.2` = `4135bab`

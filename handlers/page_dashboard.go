@@ -339,13 +339,17 @@ func collectSystemSnapshot() systemSnapshot {
 
 func systemPage(w http.ResponseWriter, r *http.Request) {
 	snap := collectSystemSnapshot()
+	ctrView := containerViewFromStats(snap.Ctr)
 	_ = htmlRender.ExecuteTemplate(w, "system", map[string]any{
 		"Cpu":     snap.Cpu,
 		"Mem":     snap.Mem,
 		"Disk":    snap.Disk,
 		"ProcNum": snap.ProcNum,
 		"Procs":   snap.Procs,
-		"Ctr":     containerViewFromStats(snap.Ctr),
+		"Ctr":     ctrView,
+		// 容器身份卡是静态信息（页面加载时算一次），复用同一次采集的 ctrView，
+		// 不进 /api/system 的 5 秒轮询；字段全部是容器视角，不混入宿主数据。
+		"CtrInfo": buildContainerInfo(ctrView),
 		"Sidebar": template.HTML(sidebarHTML("/system")),
 		"Topbar":  template.HTML(topbarHTML("系统监控")),
 	})
