@@ -318,7 +318,9 @@ func truncateBody(s string) string {
 	return s
 }
 
-// recordNotify 追加一条发送记录（保留最近 notifyLogKeep 条）。调用方持锁。
+// recordNotify 追加一条发送记录（保留最近 notifyLogKeep 条）并立即落盘。
+// 不落盘的话，GET 接口的 loadNotifyLocked 会从磁盘重读、把内存记录冲掉，
+// 记录永远看不见——违背"发送失败不静默、面板可见"的设计意图。
 func recordNotify(channel, typ, title, body string, ok bool, errMsg string) {
 	notifyCfg.Logs = append(notifyCfg.Logs, notifyLog{
 		ID:      fmt.Sprintf("%d", time.Now().UnixNano()),
@@ -328,6 +330,7 @@ func recordNotify(channel, typ, title, body string, ok bool, errMsg string) {
 	if len(notifyCfg.Logs) > notifyLogKeep {
 		notifyCfg.Logs = notifyCfg.Logs[len(notifyCfg.Logs)-notifyLogKeep:]
 	}
+	_ = saveNotifyLocked()
 }
 
 // notifyTaskResult 判断任务执行结果是否需要告警，并发送。
