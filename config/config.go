@@ -21,6 +21,7 @@ var (
 	ConfigCron       = ConfigDir + "/cron_tasks.json"
 	ConfigCronSet    = ConfigDir + "/cron_settings.json"
 	CronLogsDir      = ConfigDir + "/cron_logs"
+	ConfigSecrets    = ConfigDir + "/secrets.json"
 
 	MaxLogLen          = 102400
 	MaxDownBytes       = 500 * 1024 * 1024

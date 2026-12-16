@@ -231,3 +231,20 @@ type CronRun struct {
 	Output    string `json:"output"`
 	Truncated bool   `json:"truncated"`
 }
+
+// SecretEntry 是一条加密保存的键值（T3 密钥管理）。
+// Cipher 是 base64(nonce||AES-256-GCM 密文)，AAD 绑定 Name——
+// 把 A 的密文挪到 B 名下必然解密失败。**结构体里没有明文字段**，
+// 明文只在执行瞬间存在于内存中。
+type SecretEntry struct {
+	Name      string `json:"name"`
+	Cipher    string `json:"cipher"`
+	UpdatedAt int64  `json:"updated_at"`
+}
+
+// SecretStore 是密钥表落盘结构。KeyFingerprint 是加密时所用主密钥的指纹，
+// 用来识别"换过密钥"——指纹不符时全部密文都解不开，必须明确报错而非静默注入空值。
+type SecretStore struct {
+	KeyFingerprint string        `json:"key_fingerprint"`
+	Items          []SecretEntry `json:"items"`
+}

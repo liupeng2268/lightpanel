@@ -151,7 +151,7 @@ func TestRestoreRejectsInvalidConfig(t *testing.T) {
 func TestAllTemplatesRender(t *testing.T) {
 	InitTemplates()
 	data := map[string]any{"Apps": map[string]models.Project{"a\"<b": {Cmd: "./run --x <value>", Status: "已停止"}}, "Cpu": 1.0, "Mem": 2.0, "Disk": 3.0, "ProcNum": 4, "Ctr": buildContainerView(), "LockTime": 0, "Sources": []models.StoreSource{}, "Tasks": []models.DownloadTask{}, "History": []models.DownloadHistory{}, "Procs": []models.ProcInfo{}, "Pages": []string{}, "Name": "a\"<b", "App": models.StoreApp{}, "CSRFToken": "test"}
-	for _, name := range []string{"index", "login", "store", "store_params", "source", "system", "log_list", "log", "setting", "edit", "downloads", "analyze"} {
+	for _, name := range []string{"index", "login", "store", "store_params", "source", "system", "log_list", "log", "setting", "edit", "downloads", "analyze", "cron", "secrets"} {
 		t.Run(name, func(t *testing.T) {
 			local := make(map[string]any)
 			for k, v := range data {
@@ -236,7 +236,7 @@ func TestMissingAppActionReportsFailure(t *testing.T) {
 }
 
 func TestStaticAssetsEmbedded(t *testing.T) {
-	for _, name := range []string{"panel.css", "shell.js", "apps.js", "create.js"} {
+	for _, name := range []string{"panel.css", "shell.js", "apps.js", "create.js", "cron.js", "secrets.js", "system.js", "terminal.js"} {
 		r := httptest.NewRequest("GET", "/static/"+name, nil)
 		w := httptest.NewRecorder()
 		staticHandler().ServeHTTP(w, r)

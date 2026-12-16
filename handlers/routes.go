@@ -108,6 +108,12 @@ func SetupRoutes() {
 	mux.HandleFunc("/api/cron/delete", authWithCSRF(apiCronDelete))
 	mux.HandleFunc("/api/cron/logs/", auth(apiCronLogs))
 	mux.HandleFunc("/api/cron/logs/clear/", authWithCSRF(apiCronClearLogs))
+	// 密钥管理（T3）：页面 + JSON API。写操作走 authWithCSRF；
+	// 列表接口用 auth（GET），但**永不返回明文或密文**，只返回名称与健康状态。
+	mux.HandleFunc("/secrets", auth(secretsPage))
+	mux.HandleFunc("/api/secrets", auth(apiSecretsList))
+	mux.HandleFunc("/api/secrets/save", authWithCSRF(apiSecretSave))
+	mux.HandleFunc("/api/secrets/delete", authWithCSRF(apiSecretDelete))
 
 	http.Handle("/", mux)
 }

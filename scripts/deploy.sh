@@ -99,6 +99,8 @@ rollback() {
     if [ -n "${PANEL_QUOTA:-}" ]; then export LIGHTPANEL_DISK_QUOTA_MB="$PANEL_QUOTA"; fi
     if [ -n "${PANEL_MEM:-}" ]; then export LIGHTPANEL_MEM_LIMIT_MB="$PANEL_MEM"; fi
     if [ -n "${PANEL_CPU:-}" ]; then export LIGHTPANEL_CPU_CORES="$PANEL_CPU"; fi
+    # 密钥必须一起带：漏了它，回滚后的面板解不开任何密文（T3）。
+    if [ -n "${PANEL_SECRET:-}" ]; then export LIGHTPANEL_SECRET_KEY="$PANEL_SECRET"; fi
     cd "$DIR" && setsid nohup ./lightpanel >>/root/lp_run.log 2>&1 </dev/null &
   )
   echo "!! 已回滚"
@@ -146,6 +148,7 @@ PANEL_DATA=""
 PANEL_QUOTA=""
 PANEL_MEM=""
 PANEL_CPU=""
+PANEL_SECRET=""
 if [ -n "$OLDPIDS" ]; then
   for p in $OLDPIDS; do
     PANEL_PORT="$(tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | sed -n 's/^LIGHTPANEL_PORT=//p' | head -1)"
@@ -154,8 +157,15 @@ if [ -n "$OLDPIDS" ]; then
     PANEL_QUOTA="$(tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | sed -n 's/^LIGHTPANEL_DISK_QUOTA_MB=//p' | head -1)"
     PANEL_MEM="$(tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | sed -n 's/^LIGHTPANEL_MEM_LIMIT_MB=//p' | head -1)"
     PANEL_CPU="$(tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | sed -n 's/^LIGHTPANEL_CPU_CORES=//p' | head -1)"
+    PANEL_SECRET="$(tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | sed -n 's/^LIGHTPANEL_SECRET_KEY=//p' | head -1)"
     [ -n "$PANEL_PORT" ] && break
   done
+fi
+# 密钥兜底：旧进程没带时，读宿主密钥文件（/root/.lp_secret_key，0600）。
+# 用文件而不是让用户每次部署都传参，是因为 watchdog 独立拉起面板时也必须拿到同一把钥匙；
+# 两处各自持有一份才是"两套真相"。密钥只进环境变量，绝不进命令行参数（ps 看不到）。
+if [ -z "$PANEL_SECRET" ] && [ -f /root/.lp_secret_key ]; then
+  PANEL_SECRET="$(head -c 4096 /root/.lp_secret_key | tr -d '\r\n')"
 fi
 # 平台限额（MiB / 核）：旧进程没带时用部署方传入的值，避免重启后丢失
 PANEL_QUOTA="${PANEL_QUOTA:-$QUOTA_WANT}"
@@ -178,6 +188,7 @@ start_panel() {
     if [ -n "$PANEL_QUOTA" ]; then export LIGHTPANEL_DISK_QUOTA_MB="$PANEL_QUOTA"; fi
     if [ -n "$PANEL_MEM" ]; then export LIGHTPANEL_MEM_LIMIT_MB="$PANEL_MEM"; fi
     if [ -n "$PANEL_CPU" ]; then export LIGHTPANEL_CPU_CORES="$PANEL_CPU"; fi
+    if [ -n "$PANEL_SECRET" ]; then export LIGHTPANEL_SECRET_KEY="$PANEL_SECRET"; fi
     export LIGHTPANEL_PORT="$PANEL_PORT"
     cd "$DIR" && setsid nohup ./lightpanel >>/root/lp_run.log 2>&1 </dev/null &
   )

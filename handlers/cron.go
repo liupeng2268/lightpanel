@@ -386,10 +386,22 @@ func executeCronTask(t models.CronTask, manual bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(t.TimeoutSec)*time.Second)
 	var buf bytes.Buffer
 	cmd := shellCommand(ctx, t.Command)
+	// 环境变量注入（T3）：主密钥必须从继承的环境里剥掉再追加密文变量。
+	// shellCommand 未设置 cmd.Env，子进程默认继承面板全部环境——不剥离的话
+	// LIGHTPANEL_SECRET_KEY 会跟着漏进每个任务进程，等于把钥匙交给任务。
+	secretEnv, secretErr := secretEnvForTask()
+	cmd.Env = buildTaskEnv(os.Environ(), secretEnv)
 	cmd.Stdout = &cronLimitedWriter{w: &buf}
 	cmd.Stderr = &cronLimitedWriter{w: &buf}
 	err := cmd.Run()
 	cancel()
+
+	// 密钥解不开时任务照样跑（不阻断），但必须在输出里留下明确原因，
+	// 否则任务会以一个莫名其妙的 "变量未设置" 失败，排查要绕一大圈。
+	if secretErr != nil {
+		fmt.Fprintf(&buf, "\n[密钥] 变量注入失败，本次未注入任何密钥变量：%v\n", secretErr)
+		log.Printf("[cron] 任务 %s 密钥注入失败: %v", t.Name, secretErr)
+	}
 
 	exitCode := 0
 	status := "成功"
@@ -403,8 +415,13 @@ func executeCronTask(t models.CronTask, manual bool) {
 	}
 	duration := time.Since(start)
 
+	// 日志脱敏（T3）：日志与元数据是同一份文本的两个副本，
+	// 脱敏必须在 buf 上一次完成、再分别落盘，否则 .log 与 .meta.json 会出现
+	// "一处打码、一处明文"的不一致——那等于没打码。
+	output := redactSecrets(buf.String(), secretValues())
+
 	// 落盘日志（任务目录 + 元数据），然后裁剪到 cronLogKeepRuns 份。
-	truncated := writeCronLog(t, start, duration, exitCode, status, buf.String())
+	truncated := writeCronLog(t, start, duration, exitCode, status, output)
 	pruneCronLogs(t.ID)
 	if truncated {
 		log.Printf("[cron] 任务 %s 输出超限已截断", t.Name)
