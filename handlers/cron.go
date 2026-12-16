@@ -444,6 +444,8 @@ func executeCronTask(t models.CronTask, manual bool) {
 	if saveErr != nil {
 		log.Printf("[cron] 写回任务结果失败: %v", saveErr)
 	}
+	// 通知（T2）：按任务级规则判断（失败/成功/阈值/冷却），失败不阻断任务本身。
+	notifyTaskResult(t, status, exitCode)
 	RunHook("cron_done", t.ID)
 }
 
@@ -637,7 +639,7 @@ func apiCronPreview(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(reply)
 }
 
-func validateCronTask(name, schedule, command string, timeout int) (models.CronTask, error) {
+func validateCronTask(name, schedule, command string, timeout int, notifyOn, failNotify int) (models.CronTask, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || len(name) > cronMaxNameLen {
 		return models.CronTask{}, fmt.Errorf("任务名称必须为 1-%d 个字符", cronMaxNameLen)
@@ -658,6 +660,15 @@ func validateCronTask(name, schedule, command string, timeout int) (models.CronT
 	if timeout > cronMaxTimeout {
 		return models.CronTask{}, fmt.Errorf("超时上限 %d 秒", cronMaxTimeout)
 	}
+	if notifyOn < 0 || notifyOn > 3 {
+		notifyOn = 0
+	}
+	if failNotify < 1 {
+		failNotify = 1
+	}
+	if failNotify > 99 {
+		failNotify = 99
+	}
 	// 校验通过就把字段一起带出去：创建与编辑都必须拿到完整内容，
 	// 否则"只返回 timeout"会让编辑接口把名称/表达式/命令写成空值（alt.25 修）。
 	return models.CronTask{
@@ -665,6 +676,8 @@ func validateCronTask(name, schedule, command string, timeout int) (models.CronT
 		Schedule:   strings.TrimSpace(schedule),
 		Command:    command,
 		TimeoutSec: timeout,
+		NotifyOn:   notifyOn,
+		FailNotify: failNotify,
 	}, nil
 }
 
@@ -675,7 +688,8 @@ func apiCronCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = r.ParseForm()
 	base, err := validateCronTask(r.Form.Get("name"), r.Form.Get("schedule"), r.Form.Get("command"),
-		atoiDefault(r.Form.Get("timeout_sec"), cronDefaultTimeout))
+		atoiDefault(r.Form.Get("timeout_sec"), cronDefaultTimeout),
+		atoiDefault(r.Form.Get("notify_on"), 0), atoiDefault(r.Form.Get("fail_notify"), 1))
 	if err != nil {
 		cronJSONError(w, err)
 		return
@@ -709,7 +723,8 @@ func apiCronUpdate(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	id := strings.TrimSpace(r.Form.Get("id"))
 	base, err := validateCronTask(r.Form.Get("name"), r.Form.Get("schedule"), r.Form.Get("command"),
-		atoiDefault(r.Form.Get("timeout_sec"), cronDefaultTimeout))
+		atoiDefault(r.Form.Get("timeout_sec"), cronDefaultTimeout),
+		atoiDefault(r.Form.Get("notify_on"), 0), atoiDefault(r.Form.Get("fail_notify"), 1))
 	if err != nil {
 		cronJSONError(w, err)
 		return
@@ -726,9 +741,11 @@ func apiCronUpdate(w http.ResponseWriter, r *http.Request) {
 		cronJSONError(w, fmt.Errorf("任务正在执行中，请稍后再修改"))
 		return
 	}
-	// 只覆盖用户可编辑的四个字段；启用状态、运行历史、创建时间必须原样保留，
+	// 只覆盖用户可编辑字段；启用状态、运行历史、创建时间必须原样保留，
 	// 否则"编辑一次"就等于把任务重置成新建状态（alt.25 修：曾把名称/命令写成空值）。
+	// 通知规则（notify_on/fail_notify）属用户可编辑的业务配置，一并覆盖。
 	t.Name, t.Schedule, t.Command, t.TimeoutSec = base.Name, base.Schedule, base.Command, base.TimeoutSec
+	t.NotifyOn, t.FailNotify = base.NotifyOn, base.FailNotify
 	t.UpdatedAt = cronNow().Unix()
 	if t.Enabled {
 		if next, nerr := nextCronRun(t.Schedule, cronNow()); nerr == nil {

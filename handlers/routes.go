@@ -111,9 +111,13 @@ func SetupRoutes() {
 	// 密钥管理（T3）：页面 + JSON API。写操作走 authWithCSRF；
 	// 列表接口用 auth（GET），但**永不返回明文或密文**，只返回名称与健康状态。
 	mux.HandleFunc("/secrets", auth(secretsPage))
+	mux.HandleFunc("/notify", auth(notifyPage))
 	mux.HandleFunc("/api/secrets", auth(apiSecretsList))
 	mux.HandleFunc("/api/secrets/save", authWithCSRF(apiSecretSave))
 	mux.HandleFunc("/api/secrets/delete", authWithCSRF(apiSecretDelete))
+	mux.HandleFunc("/api/notify/channels", auth(apiNotifyChannels))
+	mux.HandleFunc("/api/notify/test", authWithCSRF(apiNotifyTest))
+	mux.HandleFunc("/api/notify/delete", authWithCSRF(apiNotifyDelete))
 
 	http.Handle("/", mux)
 }

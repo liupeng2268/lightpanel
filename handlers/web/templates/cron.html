@@ -94,6 +94,13 @@
 </div></div>
 <div class="field">执行命令（bash）<div class="input" style="height:auto"><textarea name="command" rows="4" placeholder="tar -czf /path/backup.tar.gz /path/app" required></textarea></div></div>
 <div class="field">超时（秒，1-7200）<div class="input" style="max-width:140px"><input name="timeout_sec" type="number" min="1" max="7200" value="300"></div></div>
+<div class="field">执行失败时通知<div class="input" style="max-width:220px"><select name="notify_on" style="width:100%;border:0;outline:0;background:transparent;color:var(--input-t);font-size:0.82rem;padding:0.45rem 0.1rem">
+<option value="0">从不通知</option>
+<option value="1">失败时通知</option>
+<option value="2">成功时通知</option>
+<option value="3">成功与失败都通知</option>
+</select></div><div class="hint" style="font-size:0.68rem;color:var(--text2);margin-top:0.25rem">推送到「通知渠道」页已启用的渠道；默认从不打扰</div></div>
+<div class="field">连续失败几次才通知<div class="input" style="max-width:140px"><input name="fail_notify" type="number" min="1" max="99" value="1"></div><div class="hint" style="font-size:0.68rem;color:var(--text2);margin-top:0.25rem">1 = 首次失败即通知；设 3 则连续失败 3 次才通知（防抖动刷屏）</div></div>
 <div class="heading-actions" style="margin-top:1rem">
 <button type="submit" class="btn btn-primary">保存任务</button>
 <button type="button" class="btn btn-ghost" data-close-drawer>取消</button>

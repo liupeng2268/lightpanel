@@ -54,13 +54,47 @@ func sendBark(title, body string) {
 	io.Copy(io.Discard, resp.Body)
 }
 
+// notifyViaChannels 优先走渠道系统（用户配置的渠道），
+// 一个启用渠道都没有时回退旧 Bark（迁移失败或未迁移的兜底，保证不静默丢通知）。
+func notifyViaChannels(title, body string) {
+	notifyMu.Lock()
+	loadNotifyLocked()
+	enabled := 0
+	for _, c := range notifyCfg.Channels {
+		if c.Enabled {
+			enabled++
+		}
+	}
+	notifyMu.Unlock()
+	if enabled > 0 {
+		for _, c := range enabledChannelsSnapshot() {
+			_ = sendViaChannel(c.ID, title, body)
+		}
+		return
+	}
+	sendBark(title, body)
+}
+
+func enabledChannelsSnapshot() []notifyChannel {
+	notifyMu.Lock()
+	defer notifyMu.Unlock()
+	loadNotifyLocked()
+	out := []notifyChannel{}
+	for _, c := range notifyCfg.Channels {
+		if c.Enabled {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
 func notifyAppCrash(name string, crashCount int) {
-	sendBark(
+	notifyViaChannels(
 		fmt.Sprintf("⚠️ 应用崩溃: %s", name),
 		fmt.Sprintf("第 %d 次崩溃（最多 %d 次自动重启）", crashCount, maxCrashRestarts),
 	)
 }
 
 func notifyAppStopped(name string) {
-	sendBark("🛑 应用已停止", fmt.Sprintf("应用 %s 已停止运行", name))
+	notifyViaChannels("🛑 应用已停止", fmt.Sprintf("应用 %s 已停止运行", name))
 }

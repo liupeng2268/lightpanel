@@ -1,0 +1,92 @@
+{{define "notify"}}<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<link rel="stylesheet" href="{{asset "panel.css"}}">
+<script src="{{asset "shell.js"}}"></script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>通知渠道 - 朱雀面板</title>
+<style>
+{{template "layout_css" .}}
+.nc-banner{display:flex;gap:0.7rem;align-items:flex-start;padding:0.9rem 1.1rem;border-radius:9px;font-size:0.78rem;line-height:1.6;margin-bottom:1rem;border:1px solid}
+.nc-banner.warn{background:rgba(245,158,11,0.1);border-color:rgba(245,158,11,0.35);color:var(--text)}
+.nc-banner.warn strong{color:#f59e0b}
+.nc-item{display:flex;align-items:center;gap:0.9rem;padding:0.85rem 1.1rem}
+.nc-main{flex:1;min-width:0}
+.nc-name{font:600 0.86rem/1.5 var(--font,system-ui);color:var(--text);overflow-wrap:anywhere}
+.nc-meta{font-size:0.7rem;color:var(--text2);margin-top:3px;display:flex;gap:0.6rem;flex-wrap:wrap}
+.nc-badge{display:inline-flex;align-items:center;gap:4px;font-size:0.65rem}
+.nc-badge:before{content:'';width:5px;height:5px;border-radius:50%;background:currentColor}
+.nc-badge.ok{color:var(--green)}
+.nc-badge.bad{color:var(--red)}
+.nc-badge.muted{color:var(--text2)}
+.nc-actions{display:flex;gap:0.3rem;flex-shrink:0}
+.nc-type{font:0.68rem Consolas,monospace;color:var(--accent,#3b82f6);background:var(--accent-bg,rgba(59,130,246,0.12));border-radius:4px;padding:1px 6px}
+.nc-log{display:flex;gap:0.7rem;padding:0.6rem 1rem;font-size:0.72rem;color:var(--text2);border-bottom:1px solid var(--border,rgba(128,128,128,0.15))}
+.nc-log:last-child{border-bottom:none}
+.nc-log .ok{color:var(--green)}
+.nc-log .bad{color:var(--red)}
+.nc-log-title{color:var(--text);min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nc-drawer-field{margin-bottom:0.8rem}
+.nc-drawer-field label{display:block;font-size:0.7rem;color:var(--text2);margin-bottom:0.25rem}
+.nc-drawer-field .hint{font-size:0.65rem;color:var(--text2);margin-top:0.2rem}
+</style>
+</head>
+<body>
+<div class="bg-layer"{{if getBgUrl}} style="background-image:url('{{getBgUrl}}')"{{end}}></div>
+<div class="page">
+<div class="page-head">
+  <div>
+    <h1><i class="fa-solid fa-bell" style="color:#f59e0b;margin-right:0.4rem"></i>通知渠道</h1>
+    <div class="page-sub">任务失败/成功时推送到已启用的渠道 · 配置一次，所有任务共用</div>
+  </div>
+  <div class="page-actions">
+    <button class="btn btn-primary" id="btn-add-channel"><i class="fa-solid fa-plus"></i>新建渠道</button>
+    <span class="updated" id="notify-updated">—</span>
+  </div>
+</div>
+
+<div class="nc-banner warn" id="key-banner" style="display:none">
+  <i class="fa-solid fa-triangle-exclamation"></i>
+  <div><strong>主密钥未就绪</strong>　渠道配置无法加密保存。请在宿主设置 <code>LIGHTPANEL_SECRET_KEY</code> 后重启面板。</div>
+</div>
+
+<div id="channel-list"></div>
+
+<div class="section-title" style="margin-top:1.4rem"><i class="fa-solid fa-clock-rotate-left"></i>发送记录</div>
+<div id="log-list"><div class="nc-log" style="color:var(--text2)">加载中…</div></div>
+</div>
+
+<div class="drawer-backdrop" id="ch-drawer-bd"></div>
+<aside class="drawer" id="ch-drawer">
+  <div class="drawer-head">
+    <h3 id="ch-drawer-title">新建渠道</h3>
+    <button class="icon-btn" id="ch-drawer-close"><i class="fa-solid fa-xmark"></i></button>
+  </div>
+  <form id="ch-form" class="drawer-body">
+    <input type="hidden" name="id">
+    <div class="nc-drawer-field">
+      <label>渠道类型</label>
+      <select name="type" id="ch-type" class="input"></select>
+    </div>
+    <div class="nc-drawer-field">
+      <label>显示名称</label>
+      <input name="name" class="input" placeholder="如：钉钉告警群" maxlength="40">
+    </div>
+    <div id="ch-fields"></div>
+    <label class="check-label">
+      <input type="checkbox" name="enabled" checked>
+      <div class="check-box"><i class="fa-solid fa-check"></i></div>
+      <span style="color:var(--text2);font-size:0.78rem">启用此渠道</span>
+    </label>
+    <div class="drawer-foot">
+      <button type="button" class="btn" id="ch-test-btn"><i class="fa-solid fa-paper-plane"></i>发送测试</button>
+      <button type="submit" class="btn btn-primary">保存</button>
+    </div>
+  </form>
+</aside>
+
+{{template "layout_js" .}}
+<script src="{{asset "notify.js"}}"></script>
+</body>
+</html>{{end}}

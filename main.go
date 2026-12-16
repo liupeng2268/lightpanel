@@ -32,6 +32,7 @@ func main() {
 
 	handlers.CleanupSessions()
 	handlers.InitTemplates()
+	handlers.MigrateBarkConfig()
 	handlers.SetupRoutes()
 
 	go handlers.RunHook("panel_start")

@@ -13,12 +13,15 @@ import (
 // 校验函数必须把校验后的字段一并返回：只返回 timeout 会让编辑接口把
 // 名称/表达式/命令写成空值（alt.25 修过的真实缺陷）。
 func TestValidateCronTaskCarriesFields(t *testing.T) {
-	got, err := validateCronTask("  备份  ", " 0 3 * * * ", " tar -czf a.tgz data ", 60)
+	got, err := validateCronTask("  备份  ", " 0 3 * * * ", " tar -czf a.tgz data ", 60, 2, 3)
 	if err != nil {
 		t.Fatalf("校验应通过: %v", err)
 	}
 	if got.Name != "备份" || got.Schedule != "0 3 * * *" || got.Command != "tar -czf a.tgz data" || got.TimeoutSec != 60 {
 		t.Fatalf("校验结果应带回全部字段，得到 %+v", got)
+	}
+	if got.NotifyOn != 2 || got.FailNotify != 3 {
+		t.Fatalf("校验结果应带回通知规则，得到 %+v", got)
 	}
 }
 

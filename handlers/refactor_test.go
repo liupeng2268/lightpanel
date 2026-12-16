@@ -236,7 +236,7 @@ func TestMissingAppActionReportsFailure(t *testing.T) {
 }
 
 func TestStaticAssetsEmbedded(t *testing.T) {
-	for _, name := range []string{"panel.css", "shell.js", "apps.js", "create.js", "cron.js", "secrets.js", "system.js", "terminal.js"} {
+	for _, name := range []string{"panel.css", "shell.js", "apps.js", "create.js", "cron.js", "secrets.js", "system.js", "terminal.js", "notify.js"} {
 		r := httptest.NewRequest("GET", "/static/"+name, nil)
 		w := httptest.NewRecorder()
 		staticHandler().ServeHTTP(w, r)

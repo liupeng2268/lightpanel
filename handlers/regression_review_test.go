@@ -20,10 +20,10 @@ func TestReviewRenameRebasesInternalWorkDir(t *testing.T) {
 	if err := os.MkdirAll(oldWork, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := WriteJSON(config.ConfigApps, map[string]models.Project{"before": {Path: oldPath, WorkDir: oldWork, Cmd: "echo ready"}}); err != nil {
+	if err := WriteJSON(config.ConfigApps, map[string]models.Project{"before": {Path: oldPath, WorkDir: oldWork, Cmd: "lp-test-app-cmd"}}); err != nil {
 		t.Fatal(err)
 	}
-	values := url.Values{"name": {"after"}, "path": {oldPath}, "work_dir": {oldWork}, "cmd": {"echo ready"}}
+	values := url.Values{"name": {"after"}, "path": {oldPath}, "work_dir": {oldWork}, "cmd": {"lp-test-app-cmd"}}
 	r := httptest.NewRequest("POST", "/edit/before", strings.NewReader(values.Encode()))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w := httptest.NewRecorder()
@@ -145,14 +145,14 @@ func TestReviewRenameRejectsReservedFinalTarget(t *testing.T) {
 	if err := os.MkdirAll(oldPath, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := WriteJSON(config.ConfigApps, map[string]models.Project{"before": {Path: oldPath, Cmd: "echo ready"}}); err != nil {
+	if err := WriteJSON(config.ConfigApps, map[string]models.Project{"before": {Path: oldPath, Cmd: "lp-test-app-cmd"}}); err != nil {
 		t.Fatal(err)
 	}
 	appOpMu.Lock()
 	installReservations[pathKey(target)] = "review-reservation"
 	appOpMu.Unlock()
 	t.Cleanup(func() { appOpMu.Lock(); delete(installReservations, pathKey(target)); appOpMu.Unlock() })
-	values := url.Values{"name": {"after"}, "path": {oldPath}, "cmd": {"echo ready"}}
+	values := url.Values{"name": {"after"}, "path": {oldPath}, "cmd": {"lp-test-app-cmd"}}
 	r := httptest.NewRequest("POST", "/edit/before", strings.NewReader(values.Encode()))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w := httptest.NewRecorder()

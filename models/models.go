@@ -218,6 +218,14 @@ type CronTask struct {
 	LastExit   int    `json:"last_exit,omitempty"`
 	LastDurSec int64  `json:"last_dur_sec,omitempty"`
 	NextRunAt  int64  `json:"next_run_at,omitempty"`
+
+	// 通知规则（T2）：NotifyOn 0=从不 1=失败时 2=成功时 3=都通知；默认 0（从不打扰）。
+	// FailNotify=连续失败 N 次才告警（1=首次失败即告警）；ConsecFails 由调度器维护。
+	// LastNotifiedAt 用于冷却（同任务同渠道 notifyCooldown 秒内不重复发送）。
+	NotifyOn       int   `json:"notify_on,omitempty"`
+	FailNotify     int   `json:"fail_notify,omitempty"`
+	ConsecFails    int   `json:"consec_fails,omitempty"`
+	LastNotifiedAt int64 `json:"last_notified_at,omitempty"`
 }
 
 // CronRun 是单次执行的日志摘要，供页面展示与日志抽屉。

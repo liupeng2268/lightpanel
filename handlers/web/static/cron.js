@@ -10,6 +10,7 @@
 (() => {
  'use strict';
  const $ = id => document.getElementById(id);
+ const NOTIFY_LABEL = {1: '失败时通知', 2: '成功时通知', 3: '成功失败都通知'};
  let filter = 'all', inflight = false, taskMap = new Map();
  let zone = null, options = [], lastOk = 0, lastError = 0;
 
@@ -48,6 +49,7 @@ ${t.last_status==='运行中'?'<span class="badge" style="background:rgba(245,15
 <span>下次：<span class="cron-next" data-field="next">${esc(t.next_run_text)}</span><span class="tz-alt" data-field="next-alt">${esc(nextAlt)}</span></span>
 <span>最近：<span data-field="last">${esc(last)}</span><span class="tz-alt" data-field="last-alt">${esc(lastAlt)}</span></span>
 <span>超时 ${esc(t.timeout_sec)} 秒</span>
+${t.notify_on>0?`<span title="已开启通知：${NOTIFY_LABEL[t.notify_on]||''}${t.fail_notify>1?'（连续失败 '+esc(t.fail_notify)+' 次才通知）':''}"><i class="fa-solid fa-bell" style="color:#f59e0b"></i> ${NOTIFY_LABEL[t.notify_on]||''}</span>`:''}
 </div>
 <div class="cmd">${esc(t.command)}</div>
 <div class="row3">
@@ -179,6 +181,8 @@ document.addEventListener('click', e => { if (e.target.closest('#newTaskBtn2')) 
    form.schedule.value = task.schedule;
    form.command.value = task.command;
    form.timeout_sec.value = task.timeout_sec;
+   form.notify_on.value = String(task.notify_on || 0);
+   form.fail_notify.value = task.fail_notify || 1;
    previewSchedule();
   }
   openDrawer($('taskDrawer'));
@@ -216,6 +220,7 @@ document.addEventListener('click', e => { if (e.target.closest('#newTaskBtn2')) 
   const body = new URLSearchParams({
    id: form.id.value, name: form.name.value, schedule: form.schedule.value,
    command: form.command.value, timeout_sec: form.timeout_sec.value,
+   notify_on: form.notify_on.value, fail_notify: form.fail_notify.value,
   });
   try {
    await LP.request('/api/cron/' + (form.id.value ? 'update' : 'create'), {method: 'POST', body});
