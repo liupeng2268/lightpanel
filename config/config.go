@@ -1,6 +1,9 @@
 package config
 
-import "os"
+import (
+	"os"
+	"path/filepath"
+)
 
 var (
 	Version = "v1.3.1-hardened"
@@ -34,10 +37,16 @@ type SystemInfo struct {
 }
 
 func getDataDir() string {
-	if dir := os.Getenv("LIGHTPANEL_DATA_DIR"); dir != "" {
-		return dir
+	dir := os.Getenv("LIGHTPANEL_DATA_DIR")
+	if dir == "" {
+		dir = "./data"
 	}
-	return "./data"
+	// 统一绝对化：脚本命令等会拼 DataDir 的场景必须不依赖进程 cwd
+	// （面板可能从任意目录被拉起，相对路径会让任务命令指向错误位置）。
+	if abs, err := filepath.Abs(dir); err == nil {
+		return abs
+	}
+	return dir
 }
 
 func getEnv(key, def string) string {
