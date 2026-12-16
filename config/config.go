@@ -19,6 +19,7 @@ var (
 	ConfigSys        = ConfigDir + "/system.json"
 	ConfigTerminal   = ConfigDir + "/terminal.json"
 	ConfigCron       = ConfigDir + "/cron_tasks.json"
+	ConfigCronSet    = ConfigDir + "/cron_settings.json"
 	CronLogsDir      = ConfigDir + "/cron_logs"
 
 	MaxLogLen          = 102400

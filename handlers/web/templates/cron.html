@@ -12,6 +12,12 @@
 .cron-item .row1{display:flex;align-items:center;gap:0.6rem;flex-wrap:wrap}
 .cron-item .row2{display:flex;align-items:center;gap:0.4rem;flex-wrap:wrap;font-size:0.72rem;color:var(--text2)}
 .cron-item .row3{display:flex;gap:0.3rem;flex-wrap:wrap}
+.badge-failed{color:var(--red)}
+.badge-failed:before{content:'';width:5px;height:5px;border-radius:50%;background:currentColor}
+.cron-item[data-failed="1"]{border-color:rgba(188,73,71,0.45)}
+.tz-alt{color:var(--text2);opacity:0.8;margin-left:5px}
+.cron-fresh{font-size:0.7rem;color:var(--text2);font-variant-numeric:tabular-nums;white-space:nowrap}
+.cron-fresh.stale{color:var(--red)}
 .cron-item .cmd{font:11px/1.6 Consolas,monospace;color:var(--text2);word-break:break-all;max-height:2.6em;overflow:hidden}
 .cron-next{font-variant-numeric:tabular-nums}
 .schedule-input{display:flex;gap:0.4rem;flex-wrap:wrap;align-items:center}
@@ -31,9 +37,9 @@
 <div class="content">
 <div class="workspace-heading">
 <div><div class="eyebrow">SCHEDULE / CRON</div><h1>定时任务</h1><p>按 cron 表达式周期性执行命令。调度在面板进程内完成，无需 crond / systemd。</p></div>
-<div class="heading-actions"><button class="btn btn-primary" id="newTaskBtn"><i class="fa-solid fa-plus"></i> 新建任务</button></div>
+<div class="heading-actions"><button class="btn btn-ghost btn-sm" id="tzBtn" title="cron 表达式按此时区解释，点击可切换"><i class="fa-solid fa-earth-asia"></i> <span id="tzLabel">{{.Zone.Label}}</span></button><button class="btn btn-primary" id="newTaskBtn"><i class="fa-solid fa-plus"></i> 新建任务</button></div>
 </div>
-<div class="help-strip"><span>时间按<strong>服务器本地时间</strong>计算；面板停机期间错过的任务<strong>不补跑</strong>，直接从下一个周期继续。任务命令与内置终端同级（容器内任意命令）。</span></div>
+<div class="help-strip"><span>任务时间按 <strong id="tzHelp">{{.Zone.Label}}</strong> 计算；面板停机期间错过的任务<strong>不补跑</strong>，直接从下一个周期继续。<span id="tzDiff"></span></span><span id="cronFresh" class="cron-fresh">正在同步…</span></div>
 <div class="filter-tabs" role="tablist" aria-label="任务筛选" style="margin-bottom:0.8rem">
 <button class="filter-tab" role="tab" aria-selected="true" data-cron-filter="all">全部 <span id="cronCountAll"></span></button>
 <button class="filter-tab" role="tab" aria-selected="false" data-cron-filter="enabled">已启用 <span id="cronCountEnabled"></span></button>
@@ -47,11 +53,12 @@
 <span style="font-size:0.9rem;font-weight:650;color:var(--text)">{{.Name}}</span>
 <span class="badge" style="background:rgba(59,130,246,0.1);color:#60a5fa;border:1px solid rgba(59,130,246,0.2)">{{.ScheduleText}}</span>
 {{if .Enabled}}<span class="badge badge-running">已启用</span>{{else}}<span class="badge badge-stopped">已停用</span>{{end}}
+{{if eq .LastStatus "失败"}}<span class="badge badge-failed">上次失败 · 退出码 {{.LastExit}}</span>{{end}}
 {{if eq .LastStatus "运行中"}}<span class="badge" style="background:rgba(245,158,11,0.12);color:#f59e0b;border:1px solid rgba(245,158,11,0.25)">运行中</span>{{end}}
 </div>
 <div class="row2">
-<span>下次：<span class="cron-next" data-field="next">{{.NextRunText}}</span></span>
-<span>最近：<span data-field="last">{{.LastRunText}}</span></span>
+<span>下次：<span class="cron-next" data-field="next">{{.NextRunText}}</span><span class="tz-alt" data-field="next-alt"></span></span>
+<span>最近：<span data-field="last">{{.LastRunText}}</span><span class="tz-alt" data-field="last-alt"></span></span>
 <span>超时 {{.TimeoutSec}} 秒</span>
 </div>
 <div class="cmd">{{.Command}}</div>
@@ -94,11 +101,23 @@
 </form>
 </dialog>
 
+<!-- 时区抽屉 -->
+<dialog class="drawer" id="tzDrawer" aria-label="任务时区">
+<div class="drawer-header"><h2>任务时区</h2><button class="btn btn-ghost btn-sm" data-close-drawer>关闭</button></div>
+<p class="drawer-description">cron 表达式按此时区解释。沙盒的系统时区通常是 UTC，若按北京时间计划任务，请选 <span style="font-family:monospace">Asia/Shanghai</span>。切换后所有启用任务的下次运行时间会按新时区重算；已经错过的时刻<strong>不补跑</strong>。</p>
+<div class="field">时区<div class="input" style="height:auto;max-width:360px"><select id="tzSelect" style="width:100%;border:0;outline:0;background:transparent;color:var(--input-t);font-size:0.82rem;padding:0.45rem 0.1rem"></select></div></div>
+<div class="field" style="font-size:0.72rem;color:var(--text2)">当前生效：<span id="tzCurrent">{{.Zone.Label}}</span></div>
+<div class="heading-actions" style="margin-top:1rem">
+<button type="button" class="btn btn-primary" id="tzSaveBtn">保存时区</button>
+<button type="button" class="btn btn-ghost" data-close-drawer>取消</button>
+</div>
+</dialog>
+
 <!-- 日志抽屉 -->
 <dialog class="drawer" id="logDrawer" aria-label="执行日志">
 <div class="drawer-header"><h2 id="logDrawerTitle">执行日志</h2><button class="btn btn-ghost btn-sm" data-close-drawer>关闭</button></div>
 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.8rem">
-<span style="font-size:0.72rem;color:var(--text2)">最近 {{.Total}} 次执行（每任务保留 30 份）</span>
+<span style="font-size:0.72rem;color:var(--text2)">最近 <span id="logCount">—</span> 次执行（每任务保留 30 份）</span>
 <button class="btn btn-danger btn-sm" id="clearLogsBtn"><i class="fa-solid fa-trash"></i> 清空日志</button>
 </div>
 <div id="logList"></div>

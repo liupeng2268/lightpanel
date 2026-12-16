@@ -1,27 +1,52 @@
-// 定时任务页：5 秒局部刷新 + 抽屉表单/日志。
+// 定时任务页：5 秒局部刷新 + 抽屉表单/日志/时区。
 // 列表重建不涉及输入框与抽屉状态，可安全整块替换。
+//
+// 三条与"看起来没执行"直接相关的规则（alt.24）：
+//   1) 每次刷新都记时间，超过 12 秒没成功就在右上角显式报"数据未更新"，
+//      绝不让一个冻结的页面继续显示过期状态（用户会据此判定任务没跑）；
+//   2) 服务器时区与浏览器时区不同时，卡片灰字补一份本地时间，
+//      避免把"03:00（UTC）"误读成"本地 03:00"；
+//   3) 失败要在卡片上看得见（红色徽标 + 退出码），不能只躺在日志抽屉里。
 (() => {
  'use strict';
  const $ = id => document.getElementById(id);
- let filter = 'all', busy = false, taskMap = new Map();
+ let filter = 'all', inflight = false, taskMap = new Map();
+ let zone = null, options = [], lastOk = 0, lastError = 0;
 
  const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const browserOffset = () => -new Date().getTimezoneOffset() * 60;
+ const offText = sec => {
+  const sign = sec < 0 ? '-' : '+', a = Math.abs(sec);
+  return sign + String(Math.floor(a / 3600)).padStart(2, '0') + ':' + String(Math.floor((a % 3600) / 60)).padStart(2, '0');
+ };
+ const fmtLocal = ts => {
+  if (!ts) return '';
+  const d = new Date(ts * 1000), p = n => String(n).padStart(2, '0');
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+ };
+ // 服务器时区与浏览器不同才补本地时间，同一时区不重复显示。
+ const tzDiffers = () => !!zone && zone.offset_sec !== browserOffset();
 
  function taskCard(t) {
   const failed = t.last_status === '失败';
-  const last = t.last_run_at > 0
-   ? t.last_run_text
-   : '尚未运行';
+  const last = t.last_run_at > 0 ? t.last_run_text : '尚未运行';
+  const nextAlt = tzDiffers() && t.next_run_at > 0 ? '（本地 ' + fmtLocal(t.next_run_at) + '）' : '';
+  const lastAlt = tzDiffers() && t.last_run_at > 0 ? '（本地 ' + fmtLocal(t.last_run_at) + '）' : '';
+  const failBadge = failed
+   ? `<span class="badge badge-failed">上次失败 · 退出码 ${esc(t.last_exit)}</span>` : '';
+  const staleBadge = t.next_run_passed
+   ? '<span class="badge" style="background:rgba(245,158,11,0.12);color:#f59e0b;border:1px solid rgba(245,158,11,0.25)">调度未推进</span>' : '';
   return `<div class="card cron-item" data-task-id="${esc(t.id)}" data-enabled="${t.enabled?1:0}" data-failed="${failed?1:0}">
 <div class="row1">
 <span style="font-size:0.9rem;font-weight:650;color:var(--text)">${esc(t.name)}</span>
 <span class="badge" style="background:rgba(59,130,246,0.1);color:#60a5fa;border:1px solid rgba(59,130,246,0.2)">${esc(t.schedule_text)}</span>
 ${t.enabled?'<span class="badge badge-running">已启用</span>':'<span class="badge badge-stopped">已停用</span>'}
+${failBadge}${staleBadge}
 ${t.last_status==='运行中'?'<span class="badge" style="background:rgba(245,158,11,0.12);color:#f59e0b;border:1px solid rgba(245,158,11,0.25)">运行中</span>':''}
 </div>
 <div class="row2">
-<span>下次：<span class="cron-next" data-field="next">${esc(t.next_run_text)}</span></span>
-<span>最近：<span data-field="last">${esc(last)}</span></span>
+<span>下次：<span class="cron-next" data-field="next">${esc(t.next_run_text)}</span><span class="tz-alt" data-field="next-alt">${esc(nextAlt)}</span></span>
+<span>最近：<span data-field="last">${esc(last)}</span><span class="tz-alt" data-field="last-alt">${esc(lastAlt)}</span></span>
 <span>超时 ${esc(t.timeout_sec)} 秒</span>
 </div>
 <div class="cmd">${esc(t.command)}</div>
@@ -44,6 +69,13 @@ ${t.last_status==='运行中'?'<span class="badge" style="background:rgba(245,15
 
  const EMPTY_HTML = `<div class="empty-state card"><h3>还没有定时任务</h3><p>点击右上角「新建任务」，例如每天凌晨备份或每分钟探测服务。</p><button class="btn btn-primary" id="newTaskBtn2"><i class="fa-solid fa-plus"></i> 新建任务</button></div>`;
 
+ function counts(tasks) {
+  $('cronCountAll').textContent = tasks.length;
+  $('cronCountEnabled').textContent = tasks.filter(t => t.enabled).length;
+  $('cronCountDisabled').textContent = tasks.filter(t => !t.enabled).length;
+  $('cronCountFailed').textContent = tasks.filter(t => t.last_status === '失败').length;
+ }
+
  function render(tasks) {
   taskMap = new Map(tasks.map(t => [t.id, t]));
   const list = $('cronList');
@@ -51,38 +83,90 @@ ${t.last_status==='运行中'?'<span class="badge" style="background:rgba(245,15
   const shown = tasks.filter(visible);
   if (shown.length === 0) {
    list.innerHTML = tasks.length === 0 ? EMPTY_HTML : `<div class="empty-state card"><h3>没有符合条件的任务</h3><p>切换上方筛选条件查看其他任务。</p></div>`;
-   $('cronCountAll').textContent = tasks.length;
-   $('cronCountEnabled').textContent = tasks.filter(t => t.enabled).length;
-   $('cronCountDisabled').textContent = tasks.filter(t => !t.enabled).length;
-   $('cronCountFailed').textContent = tasks.filter(t => t.last_status === '失败').length;
-   return;
+  } else {
+   list.innerHTML = shown.map(taskCard).join('');
   }
-  list.innerHTML = shown.map(taskCard).join('');
-  $('cronCountAll').textContent = tasks.length;
-  $('cronCountEnabled').textContent = tasks.filter(t => t.enabled).length;
-  $('cronCountDisabled').textContent = tasks.filter(t => !t.enabled).length;
-  $('cronCountFailed').textContent = tasks.filter(t => t.last_status === '失败').length;
+  counts(tasks);
  }
 
- async function refresh() {
-  if (busy) return;
-  busy = true;
-  try {
-   const data = await (await LP.request('/api/cron')).json();
-   render(data.tasks || []);
-  } catch (e) {
-   LP.toast('任务列表刷新失败：' + e.message, true);
-  } finally { busy = false; }
+ // ---------- 时区展示 ----------
+
+ function applyZone(z) {
+  if (!z) return;
+  zone = z;
+  if ($('tzLabel')) $('tzLabel').textContent = z.label;
+  if ($('tzHelp')) $('tzHelp').textContent = z.label;
+  if ($('tzCurrent')) $('tzCurrent').textContent = z.label;
+  const diff = $('tzDiff');
+  if (diff) {
+   const mine = browserOffset();
+   diff.innerHTML = mine === z.offset_sec ? ''
+    : `（你的浏览器是 UTC${offText(mine)}，卡片灰字为该时刻的本地时间）`;
+  }
  }
+
+ // ---------- 数据新鲜度 ----------
+
+ function paintFresh() {
+  const el = $('cronFresh');
+  if (!el) return;
+  const now = Date.now();
+  if (lastError && lastError > lastOk) {
+   el.textContent = '⚠ 连接面板失败，正在重试…';
+   el.classList.add('stale');
+   return;
+  }
+  if (!lastOk) { el.textContent = '正在同步…'; el.classList.remove('stale'); return; }
+  const age = Math.floor((now - lastOk) / 1000);
+  if (age > 12) {
+   el.textContent = `⚠ 数据已 ${age} 秒未更新，正在重试…`;
+   el.classList.add('stale');
+  } else {
+   const d = new Date(lastOk), p = n => String(n).padStart(2, '0');
+   el.textContent = `更新于 ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+   el.classList.remove('stale');
+  }
+ }
+ setInterval(paintFresh, 1000);
+
+ // ---------- 拉取 ----------
+
+ async function fetchTasks(silent) {
+  if (inflight) return;
+  inflight = true;
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), 8000); // 卡住的请求不能拖死轮询
+  try {
+   const data = await (await LP.request('/api/cron', {signal: ac.signal})).json();
+   if (data.options) options = data.options;
+   applyZone(data.timezone);
+   render(data.tasks || []);
+   lastOk = Date.now();
+   paintFresh();
+  } catch (e) {
+   lastError = Date.now();
+   paintFresh();
+   if (!silent) LP.toast('任务列表刷新失败：' + (e.name === 'AbortError' ? '请求超时' : e.message), true);
+  } finally {
+   clearTimeout(timer);
+   inflight = false;
+  }
+ }
+
+ const refresh = (silent = true) => fetchTasks(silent);
 
  // ---------- 抽屉 ----------
 
  function openDrawer(d) { if (!d.open) d.showModal(); }
  function closeDrawer(d) { if (d.open) d.close(); }
 
+ document.addEventListener('click', e => {
+  const b = e.target.closest('[data-close-drawer]');
+  if (b) { const d = b.closest('dialog'); if (d) closeDrawer(d); }
+ });
  $('newTaskBtn')?.addEventListener('click', () => openTaskDrawer(null));
- $('newTaskBtn2')?.addEventListener('click', () => openTaskDrawer(null));
- document.querySelectorAll('[data-close-drawer]').forEach(b => b.addEventListener('click', e => e.target.closest('dialog').close()));
+// 空状态里的「新建任务」是局部刷新时插入的，只能事件委托绑定。
+document.addEventListener('click', e => { if (e.target.closest('#newTaskBtn2')) openTaskDrawer(null); });
 
  function openTaskDrawer(task) {
   const form = $('taskForm');
@@ -109,7 +193,11 @@ ${t.last_status==='运行中'?'<span class="badge" style="background:rgba(245,15
   $('schedulePreview').textContent = '计算中…';
   try {
    const data = await (await LP.request('/api/cron/preview?schedule=' + encodeURIComponent(schedule))).json();
-   $('schedulePreview').textContent = data.ok ? '下次：' + data.next_run_text + '（' + data.schedule_text + '）' : data.error;
+   if (!data.ok) { $('schedulePreview').textContent = data.error; return; }
+   const tzText = data.timezone ? '，' + data.timezone.label : '';
+   const localAlt = data.timezone && data.next_run_at && data.timezone.offset_sec !== browserOffset()
+    ? '（本地 ' + fmtLocal(data.next_run_at) + '）' : '';
+   $('schedulePreview').textContent = `下次：${data.next_run_text}${localAlt}（${data.schedule_text}${tzText}）`;
   } catch (e) { $('schedulePreview').textContent = ''; }
  }
 
@@ -133,7 +221,35 @@ ${t.last_status==='运行中'?'<span class="badge" style="background:rgba(245,15
    await LP.request('/api/cron/' + (form.id.value ? 'update' : 'create'), {method: 'POST', body});
    closeDrawer($('taskDrawer'));
    LP.toast(form.id.value ? '任务已更新' : '任务已创建');
-   refresh();
+   refresh(false);
+  } catch (err) { LP.toast(err.message, true); }
+ });
+
+ // ---------- 时区抽屉 ----------
+
+$('tzBtn')?.addEventListener('click', () => {
+  const sel = $('tzSelect');
+  const cur = zone ? zone.timezone : '';
+  const follow = `<option value="">跟随服务器本地时区${zone ? '（' + esc(zone.abbr) + '）' : ''}</option>`;
+  const opts = options.map(o => `<option value="${esc(o.name)}">${esc(o.label)}</option>`).join('');
+  // 当前若是候选列表之外的时区（自定义 IANA 名），补一个选项让它能被选中
+  const custom = cur && !options.some(o => o.name === cur)
+   ? `<option value="${esc(cur)}">${esc(cur)}（自定义）</option>` : '';
+  sel.innerHTML = follow + opts + custom;
+  sel.value = cur;
+  openDrawer($('tzDrawer'));
+});
+
+ $('tzSaveBtn')?.addEventListener('click', async () => {
+  try {
+   const res = await LP.request('/api/cron/timezone', {method: 'POST', body: new URLSearchParams({timezone: $('tzSelect').value})});
+   const data = await res.json();
+   if (data.options) options = data.options;
+   applyZone(data.timezone);
+   if (data.tasks) { render(data.tasks); lastOk = Date.now(); paintFresh(); }
+   closeDrawer($('tzDrawer'));
+   LP.toast('时区已切换为 ' + (data.timezone ? data.timezone.label : ''));
+   refresh(false);
   } catch (err) { LP.toast(err.message, true); }
  });
 
@@ -147,14 +263,15 @@ ${t.last_status==='运行中'?'<span class="badge" style="background:rgba(245,15
   const id = card.dataset.taskId;
   const action = btn.dataset.action;
   const task = taskMap.get(id);
+  if (!task) return;
   if (action === 'run') {
-   try { await LP.request('/api/cron/run', {method: 'POST', body: new URLSearchParams({id})}); LP.toast('已触发执行，稍后刷新查看结果'); refresh(); }
+   try { await LP.request('/api/cron/run', {method: 'POST', body: new URLSearchParams({id})}); LP.toast('已触发执行，稍后刷新查看结果'); refresh(false); }
    catch (err) { LP.toast(err.message, true); }
   } else if (action === 'edit') { openTaskDrawer(task); }
   else if (action === 'logs') { openLogDrawer(task); }
   else if (action === 'delete') {
    if (!await LP.confirm(`确定删除任务「${task.name}」？其执行日志会一并删除。`)) return;
-   try { await LP.request('/api/cron/delete', {method: 'POST', body: new URLSearchParams({id})}); LP.toast('任务已删除'); refresh(); }
+   try { await LP.request('/api/cron/delete', {method: 'POST', body: new URLSearchParams({id})}); LP.toast('任务已删除'); refresh(false); }
    catch (err) { LP.toast(err.message, true); }
   }
  });
@@ -164,8 +281,8 @@ ${t.last_status==='运行中'?'<span class="badge" style="background:rgba(245,15
   const card = e.target.closest('.cron-item');
   try {
    await LP.request('/api/cron/toggle', {method: 'POST', body: new URLSearchParams({id: card.dataset.taskId, enabled: e.target.checked ? '1' : '0'})});
-   refresh();
-  } catch (err) { LP.toast(err.message, true); refresh(); }
+   refresh(false);
+  } catch (err) { LP.toast(err.message, true); refresh(false); }
  });
 
  // ---------- 日志抽屉 ----------
@@ -175,6 +292,7 @@ ${t.last_status==='运行中'?'<span class="badge" style="background:rgba(245,15
   logTask = task;
   $('logDrawerTitle').textContent = task.name + ' · 执行日志';
   $('logOutput').style.display = 'none';
+  $('logCount').textContent = '…';
   $('logList').innerHTML = '<p style="color:var(--text2);font-size:0.8rem">加载中…</p>';
   openDrawer($('logDrawer'));
   try {
@@ -184,6 +302,7 @@ ${t.last_status==='运行中'?'<span class="badge" style="background:rgba(245,15
  }
 
  function renderLogs(runs, selectedId) {
+  $('logCount').textContent = runs.length;
   $('logList').innerHTML = runs.length === 0
    ? '<p style="color:var(--text2);font-size:0.8rem">还没有执行记录，点「立即运行」触发一次。</p>'
    : runs.map(run => `<div class="log-item ${selectedId === run.task_id + run.started_at ? 'selected' : ''}" data-run="${esc(run.task_id + run.started_at)}">
@@ -222,14 +341,19 @@ ${t.last_status==='运行中'?'<span class="badge" style="background:rgba(245,15
  document.querySelectorAll('[data-cron-filter]').forEach(tab => tab.addEventListener('click', () => {
   filter = tab.dataset.cronFilter;
   document.querySelectorAll('[data-cron-filter]').forEach(x => x.setAttribute('aria-selected', String(x === tab)));
-  refresh();
+  refresh(false);
  }));
 
  function poll() {
-  if (!document.hidden) refresh();
+  if (!document.hidden) refresh(true);
   setTimeout(poll, 5000);
  }
- refresh();
+
+ refresh(false);
  setTimeout(poll, 5000);
- document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+ document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(true); });
+ // 从 bfcache 恢复时页面 DOM 还是旧的、定时器刚解冻，必须立刻拉一次；
+ // 否则会出现"卡片停在昨天的时间、最近显示尚未运行"的假象（alt.24 排查现场）。
+ window.addEventListener('pageshow', e => { if (e.persisted) refresh(true); });
+ window.addEventListener('focus', () => refresh(true));
 })();

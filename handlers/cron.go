@@ -79,6 +79,15 @@ func findCronTask(id string) *models.CronTask {
 	return nil
 }
 
+// ensureCronLoadedLocked 保证任务表已从磁盘读入；调用方必须已持有 cronMu。
+// 正常路径上 startCronScheduler 启动时就加载过了，这里只防"接口先于调度器被调用"
+// 时把已有任务表当成空表覆盖掉。
+func ensureCronLoadedLocked() {
+	if !cronTasksLoaded {
+		loadCronTasksUnsafe()
+	}
+}
+
 // ---------- cron 表达式 ----------
 
 type cronFields struct {
@@ -269,7 +278,7 @@ func startCronScheduler() {
 		ticker := time.NewTicker(cronTickInterval)
 		defer ticker.Stop()
 		for range ticker.C {
-			cronTick(time.Now())
+			cronTick(cronNow())
 		}
 	}()
 }
@@ -282,7 +291,7 @@ func recoverCronTasks() {
 	if !cronTasksLoaded {
 		loadCronTasksUnsafe()
 	}
-	now := time.Now()
+	now := cronNow()
 	dirty := false
 	for i := range cronTasks {
 		t := &cronTasks[i]
@@ -373,7 +382,7 @@ func runCronTask(t models.CronTask, manual bool) {
 func executeCronTask(t models.CronTask, manual bool) {
 	defer releaseCronTask(t.ID)
 
-	start := time.Now()
+	start := cronNow()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(t.TimeoutSec)*time.Second)
 	var buf bytes.Buffer
 	cmd := shellCommand(ctx, t.Command)
@@ -451,7 +460,7 @@ func writeCronLog(t models.CronTask, start time.Time, duration time.Duration, ex
 
 	var head strings.Builder
 	fmt.Fprintf(&head, "# 定时任务执行日志\n# 任务: %s\n# 开始: %s\n# 结束: %s\n# 耗时: %s\n# 退出码: %d\n# 状态: %s\n---\n",
-		t.Name, start.Format("2006-01-02 15:04:05"), time.Now().Format("2006-01-02 15:04:05"),
+		t.Name, start.Format("2006-01-02 15:04:05"), cronNow().Format("2006-01-02 15:04:05"),
 		formatDuration(duration), exitCode, status)
 	body := head.String() + output + "\n"
 	if err := os.WriteFile(filepath.Join(dir, name+".log"), []byte(body), 0600); err != nil {
@@ -520,25 +529,24 @@ type cronTaskView struct {
 	ScheduleText string `json:"schedule_text"`
 	NextRunText  string `json:"next_run_text"`
 	LastRunText  string `json:"last_run_text"`
+	NextRunPassed bool  `json:"next_run_passed"` // 下次运行时间已过期（调度器未推进），前端据此提示
 }
 
 func taskViews(tasks []models.CronTask) []cronTaskView {
+	now := cronNow().Unix()
 	out := make([]cronTaskView, 0, len(tasks))
 	for _, t := range tasks {
 		v := cronTaskView{CronTask: t, ScheduleText: describeSchedule(t.Schedule)}
-		if t.NextRunAt > 0 {
-			v.NextRunText = time.Unix(t.NextRunAt, 0).Format("01-02 15:04")
-		} else {
-			v.NextRunText = "—"
-		}
+		v.NextRunText = cronFormatTime(t.NextRunAt, "01-02 15:04")
 		if t.LastRunAt > 0 {
-			v.LastRunText = time.Unix(t.LastRunAt, 0).Format("01-02 15:04") + " · " + t.LastStatus
+			v.LastRunText = cronFormatTime(t.LastRunAt, "01-02 15:04") + " · " + t.LastStatus
 			if t.LastStatus == "失败" {
 				v.LastRunText += "（退出码 " + strconv.Itoa(t.LastExit) + "）"
 			}
 		} else {
 			v.LastRunText = "尚未运行"
 		}
+		v.NextRunPassed = t.Enabled && t.NextRunAt > 0 && t.NextRunAt < now
 		out = append(out, v)
 	}
 	return out
@@ -550,7 +558,48 @@ func apiCronList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	_ = json.NewEncoder(w).Encode(map[string]any{"tasks": taskViews(loadCronTasks())})
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"tasks":    taskViews(loadCronTasks()),
+		"timezone": cronZoneInfoNow(),
+		"options":  cronZoneOptions(),
+	})
+}
+
+// apiCronSetTimezone 切换任务时区：cron 表达式的语义随之改变，
+// 所以必须把启用中任务的下次运行时间按新时区全部重算（已错过的时刻不补跑）。
+func apiCronSetTimezone(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	_ = r.ParseForm()
+	zone := strings.TrimSpace(r.Form.Get("timezone"))
+	if err := cronSettingsSet(zone); err != nil {
+		cronJSONError(w, err)
+		return
+	}
+	now := cronNow()
+	cronMu.Lock()
+	ensureCronLoadedLocked()
+	for i := range cronTasks {
+		t := &cronTasks[i]
+		if !t.Enabled {
+			continue
+		}
+		if next, nerr := nextCronRun(t.Schedule, now); nerr == nil {
+			t.NextRunAt = next.Unix()
+		}
+	}
+	saveErr := saveCronTasksLocked()
+	cronMu.Unlock()
+	if saveErr != nil {
+		log.Printf("[cron] 切换时区后写回任务表失败: %v", saveErr)
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"ok":       true,
+		"tasks":    taskViews(loadCronTasks()),
+		"timezone": cronZoneInfoNow(),
+	})
 }
 
 func apiCronPreview(w http.ResponseWriter, r *http.Request) {
@@ -559,11 +608,12 @@ func apiCronPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	schedule := strings.TrimSpace(r.URL.Query().Get("schedule"))
-	next, err := nextCronRun(schedule, time.Now())
-	reply := map[string]any{"ok": err == nil}
+	next, err := nextCronRun(schedule, cronNow())
+	reply := map[string]any{"ok": err == nil, "timezone": cronZoneInfoNow()}
 	if err != nil {
 		reply["error"] = err.Error()
 	} else {
+		reply["next_run_at"] = next.Unix()
 		reply["next_run_text"] = next.Format("01-02 15:04")
 		reply["schedule_text"] = describeSchedule(schedule)
 	}
@@ -591,7 +641,14 @@ func validateCronTask(name, schedule, command string, timeout int) (models.CronT
 	if timeout > cronMaxTimeout {
 		return models.CronTask{}, fmt.Errorf("超时上限 %d 秒", cronMaxTimeout)
 	}
-	return models.CronTask{TimeoutSec: timeout}, nil
+	// 校验通过就把字段一起带出去：创建与编辑都必须拿到完整内容，
+	// 否则"只返回 timeout"会让编辑接口把名称/表达式/命令写成空值（alt.25 修）。
+	return models.CronTask{
+		Name:       name,
+		Schedule:   strings.TrimSpace(schedule),
+		Command:    command,
+		TimeoutSec: timeout,
+	}, nil
 }
 
 func apiCronCreate(w http.ResponseWriter, r *http.Request) {
@@ -608,14 +665,14 @@ func apiCronCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	cronMu.Lock()
 	defer cronMu.Unlock()
+	ensureCronLoadedLocked()
 	id := generateSessionToken()[:8]
 	t := base
-	t.ID, t.Name = id, strings.TrimSpace(r.Form.Get("name"))
-	t.Schedule, t.Command = strings.TrimSpace(r.Form.Get("schedule")), strings.TrimSpace(r.Form.Get("command"))
-	now := time.Now().Unix()
+	t.ID = id
+	now := cronNow().Unix()
 	t.CreatedAt, t.UpdatedAt = now, now
 	t.Enabled = true
-	if next, nerr := nextCronRun(t.Schedule, time.Now()); nerr == nil {
+	if next, nerr := nextCronRun(t.Schedule, cronNow()); nerr == nil {
 		t.NextRunAt = next.Unix()
 	}
 	cronTasks = append(cronTasks, t)
@@ -642,6 +699,7 @@ func apiCronUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	cronMu.Lock()
 	defer cronMu.Unlock()
+	ensureCronLoadedLocked()
 	t := findCronTask(id)
 	if t == nil {
 		cronJSONError(w, fmt.Errorf("任务不存在"))
@@ -651,10 +709,16 @@ func apiCronUpdate(w http.ResponseWriter, r *http.Request) {
 		cronJSONError(w, fmt.Errorf("任务正在执行中，请稍后再修改"))
 		return
 	}
-	*t = base
-	t.ID, t.UpdatedAt = id, time.Now().Unix()
-	if next, nerr := nextCronRun(t.Schedule, time.Now()); nerr == nil {
-		t.NextRunAt = next.Unix()
+	// 只覆盖用户可编辑的四个字段；启用状态、运行历史、创建时间必须原样保留，
+	// 否则"编辑一次"就等于把任务重置成新建状态（alt.25 修：曾把名称/命令写成空值）。
+	t.Name, t.Schedule, t.Command, t.TimeoutSec = base.Name, base.Schedule, base.Command, base.TimeoutSec
+	t.UpdatedAt = cronNow().Unix()
+	if t.Enabled {
+		if next, nerr := nextCronRun(t.Schedule, cronNow()); nerr == nil {
+			t.NextRunAt = next.Unix()
+		} else {
+			t.NextRunAt = 0
+		}
 	} else {
 		t.NextRunAt = 0
 	}
@@ -675,15 +739,16 @@ func apiCronToggle(w http.ResponseWriter, r *http.Request) {
 	enabled := r.Form.Get("enabled") == "1"
 	cronMu.Lock()
 	defer cronMu.Unlock()
+	ensureCronLoadedLocked()
 	t := findCronTask(id)
 	if t == nil {
 		cronJSONError(w, fmt.Errorf("任务不存在"))
 		return
 	}
 	t.Enabled = enabled
-	t.UpdatedAt = time.Now().Unix()
+	t.UpdatedAt = cronNow().Unix()
 	if enabled {
-		if next, err := nextCronRun(t.Schedule, time.Now()); err == nil {
+		if next, err := nextCronRun(t.Schedule, cronNow()); err == nil {
 			t.NextRunAt = next.Unix()
 		}
 	} else {
@@ -704,6 +769,9 @@ func apiCronRun(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	id := strings.TrimSpace(r.Form.Get("id"))
 	cronMu.Lock()
+	if !cronTasksLoaded {
+		loadCronTasksUnsafe()
+	}
 	t := findCronTask(id)
 	running := t != nil && cronRunning[id]
 	cronMu.Unlock()
@@ -733,6 +801,7 @@ func apiCronDelete(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	id := strings.TrimSpace(r.Form.Get("id"))
 	cronMu.Lock()
+	ensureCronLoadedLocked()
 	if cronRunning[id] {
 		cronMu.Unlock()
 		cronJSONError(w, fmt.Errorf("任务正在执行中，无法删除"))

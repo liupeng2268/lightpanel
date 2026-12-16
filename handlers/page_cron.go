@@ -12,10 +12,12 @@ func cronPage(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
+	tasks := loadCronTasks()
 	_ = htmlRender.ExecuteTemplate(w, "cron", map[string]any{
-		"Tasks":   taskViews(loadCronTasks()),
-		"Total":   len(loadCronTasks()),
-		"Sidebar": template.HTML(sidebarHTML("/cron")),
-		"Topbar":  template.HTML(topbarHTML("定时任务")),
+		"Tasks":    taskViews(tasks),
+		"Total":    len(tasks),
+		"Zone":     cronZoneInfoNow(),
+		"Sidebar":  template.HTML(sidebarHTML("/cron")),
+		"Topbar":   template.HTML(topbarHTML("定时任务")),
 	})
 }

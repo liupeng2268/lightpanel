@@ -104,6 +104,7 @@ func SetupRoutes() {
 	mux.HandleFunc("/api/cron/update", authWithCSRF(apiCronUpdate))
 	mux.HandleFunc("/api/cron/toggle", authWithCSRF(apiCronToggle))
 	mux.HandleFunc("/api/cron/run", authWithCSRF(apiCronRun))
+	mux.HandleFunc("/api/cron/timezone", authWithCSRF(apiCronSetTimezone))
 	mux.HandleFunc("/api/cron/delete", authWithCSRF(apiCronDelete))
 	mux.HandleFunc("/api/cron/logs/", auth(apiCronLogs))
 	mux.HandleFunc("/api/cron/logs/clear/", authWithCSRF(apiCronClearLogs))

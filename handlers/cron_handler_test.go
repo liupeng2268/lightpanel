@@ -21,14 +21,17 @@ func cronTestEnv(t *testing.T) {
 	t.Helper()
 	dir := t.TempDir()
 	config.ConfigCron = filepath.Join(dir, "cron_tasks.json")
+	config.ConfigCronSet = filepath.Join(dir, "cron_settings.json")
 	config.CronLogsDir = filepath.Join(dir, "cron_logs")
 	cronMu.Lock()
 	cronTasks, cronTasksLoaded, cronRunning = nil, false, map[string]bool{}
 	cronMu.Unlock()
+	resetCronSettings()
 	t.Cleanup(func() {
 		cronMu.Lock()
 		cronTasks, cronTasksLoaded, cronRunning = nil, false, map[string]bool{}
 		cronMu.Unlock()
+		resetCronSettings()
 	})
 }
 
@@ -244,9 +247,12 @@ func TestCronDeleteRemovesTaskAndLogs(t *testing.T) {
 
 	// 先跑一次，让日志目录有内容
 	cronPost(t, apiCronRun, url.Values{"id": {created.ID}})
+	// LastStatus 在 executeCronTask 里先写、执行槽（cronRunning）后释放（defer），
+	// 只等"成功"会撞上"任务正在执行中，无法删除"——必须连执行槽一起等。
 	waitFor(t, 5*time.Second, func() bool {
-		tasks := loadCronTasks()
-		return len(tasks) == 1 && tasks[0].LastStatus == "成功"
+		cronMu.Lock()
+		defer cronMu.Unlock()
+		return len(cronTasks) == 1 && cronTasks[0].LastStatus == "成功" && !cronRunning[created.ID]
 	})
 
 	rec = cronPost(t, apiCronDelete, url.Values{"id": {created.ID}})
