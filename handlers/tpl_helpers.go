@@ -17,6 +17,7 @@ func sidebarHTML(active string) string {
 		{"/terminal", "fa-terminal", "终端", "终端"},
 		{"/cron", "fa-clock", "定时任务", "任务"},
 		{"/notify", "fa-bell", "通知渠道", "通知"},
+		{"/scripts", "fa-file-code", "脚本区", "脚本"},
 		{"/secrets", "fa-key", "密钥管理", "密钥"},
 		{"/setting", "fa-gear", "系统设置", "设置"},
 	}

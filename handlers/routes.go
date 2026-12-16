@@ -112,6 +112,12 @@ func SetupRoutes() {
 	// 列表接口用 auth（GET），但**永不返回明文或密文**，只返回名称与健康状态。
 	mux.HandleFunc("/secrets", auth(secretsPage))
 	mux.HandleFunc("/notify", auth(notifyPage))
+	mux.HandleFunc("/scripts", auth(scriptsPage))
+	mux.HandleFunc("/api/scripts", auth(apiScriptsList))
+	mux.HandleFunc("/api/scripts/save", authWithCSRF(apiScriptSave))
+	mux.HandleFunc("/api/scripts/delete", authWithCSRF(apiScriptDelete))
+	mux.HandleFunc("/api/scripts/upload", authWithCSRF(apiScriptUpload))
+	mux.HandleFunc("/api/scripts/download", auth(apiScriptDownload))
 	mux.HandleFunc("/api/secrets", auth(apiSecretsList))
 	mux.HandleFunc("/api/secrets/save", authWithCSRF(apiSecretSave))
 	mux.HandleFunc("/api/secrets/delete", authWithCSRF(apiSecretDelete))

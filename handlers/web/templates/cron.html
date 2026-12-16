@@ -92,7 +92,8 @@
 <button type="button" class="btn btn-ghost btn-sm preset-btn" data-preset="30 4 * * 1">每周一 04:30</button>
 <span id="schedulePreview" style="font-size:0.72rem;color:var(--text2)"></span>
 </div></div>
-<div class="field">执行命令（bash）<div class="input" style="height:auto"><textarea name="command" rows="4" placeholder="tar -czf /path/backup.tar.gz /path/app" required></textarea></div></div>
+<div class="field">执行命令（bash）<div class="input" style="height:auto"><textarea name="command" rows="4" placeholder="tar -czf /path/backup.tar.gz /path/app" required></textarea></div><div style="font-size:0.68rem;color:var(--text2);margin-top:0.25rem">也可以从脚本区选一个脚本，命令会自动填成 <code>bash /data/scripts/xxx.sh</code> 这样的运行命令</div></div>
+<div class="field">从脚本区选择<div class="input" style="max-width:340px"><select name="script" id="scriptSelect" style="width:100%;border:0;outline:0;background:transparent;color:var(--input-t);font-size:0.82rem;padding:0.45rem 0.1rem"><option value="">— 不使用脚本（手写命令）—</option></select></div></div>
 <div class="field">超时（秒，1-7200）<div class="input" style="max-width:140px"><input name="timeout_sec" type="number" min="1" max="7200" value="300"></div></div>
 <div class="field">执行失败时通知<div class="input" style="max-width:220px"><select name="notify_on" style="width:100%;border:0;outline:0;background:transparent;color:var(--input-t);font-size:0.82rem;padding:0.45rem 0.1rem">
 <option value="0">从不通知</option>

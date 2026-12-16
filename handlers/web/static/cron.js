@@ -11,8 +11,16 @@
  'use strict';
  const $ = id => document.getElementById(id);
  const NOTIFY_LABEL = {1: '失败时通知', 2: '成功时通知', 3: '成功失败都通知'};
+
+ // 命令来自脚本区时显示徽标（命令命中某脚本的运行命令）。
+ function scriptBadge(cmd) {
+  const hit = scriptOptions.filter(x => cmd === x.command)[0];
+  if (!hit) return '';
+  return `<span title="来自脚本区：${esc(hit.name)}"><i class="fa-solid fa-file-code" style="color:#8b5cf6"></i> ${esc(hit.name)}</span>`;
+ }
  let filter = 'all', inflight = false, taskMap = new Map();
  let zone = null, options = [], lastOk = 0, lastError = 0;
+ let scriptOptions = []; // 脚本区选项（T4）：[{name, command}]
 
  const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const browserOffset = () => -new Date().getTimezoneOffset() * 60;
@@ -49,6 +57,7 @@ ${t.last_status==='运行中'?'<span class="badge" style="background:rgba(245,15
 <span>下次：<span class="cron-next" data-field="next">${esc(t.next_run_text)}</span><span class="tz-alt" data-field="next-alt">${esc(nextAlt)}</span></span>
 <span>最近：<span data-field="last">${esc(last)}</span><span class="tz-alt" data-field="last-alt">${esc(lastAlt)}</span></span>
 <span>超时 ${esc(t.timeout_sec)} 秒</span>
+${scriptBadge(t.command)}
 ${t.notify_on>0?`<span title="已开启通知：${NOTIFY_LABEL[t.notify_on]||''}${t.fail_notify>1?'（连续失败 '+esc(t.fail_notify)+' 次才通知）':''}"><i class="fa-solid fa-bell" style="color:#f59e0b"></i> ${NOTIFY_LABEL[t.notify_on]||''}</span>`:''}
 </div>
 <div class="cmd">${esc(t.command)}</div>
@@ -157,6 +166,27 @@ ${t.notify_on>0?`<span title="已开启通知：${NOTIFY_LABEL[t.notify_on]||''}
 
  const refresh = (silent = true) => fetchTasks(silent);
 
+ // ---------- 脚本区选项（T4） ----------
+
+ async function fetchScripts() {
+  try {
+   const data = await (await LP.request('/api/scripts')).json();
+   scriptOptions = data.scripts || [];
+   const sel = $('scriptSelect');
+   if (sel) {
+    const cur = sel.value;
+    sel.innerHTML = '<option value="">— 不使用脚本（手写命令）—</option>' +
+     scriptOptions.map(x => `<option value="${esc(x.name)}">${esc(x.name)}（${esc(x.command)}）</option>`).join('');
+    if (cur) sel.value = cur;
+   }
+  } catch (e) { /* 脚本区拉取失败不阻塞任务页 */ }
+ }
+
+ $('scriptSelect')?.addEventListener('change', e => {
+  const hit = scriptOptions.filter(x => x.name === e.target.value)[0];
+  if (hit) $('taskForm').command.value = hit.command;
+ });
+
  // ---------- 抽屉 ----------
 
  function openDrawer(d) { if (!d.open) d.showModal(); }
@@ -183,6 +213,9 @@ document.addEventListener('click', e => { if (e.target.closest('#newTaskBtn2')) 
    form.timeout_sec.value = task.timeout_sec;
    form.notify_on.value = String(task.notify_on || 0);
    form.fail_notify.value = task.fail_notify || 1;
+   // 任务命令若来自脚本区（命令等于某脚本的运行命令），预选中它。
+   const hit = scriptOptions.filter(x => task.command === x.command)[0];
+   if ($('scriptSelect')) $('scriptSelect').value = hit ? hit.name : '';
    previewSchedule();
   }
   openDrawer($('taskDrawer'));
@@ -222,6 +255,7 @@ document.addEventListener('click', e => { if (e.target.closest('#newTaskBtn2')) 
    command: form.command.value, timeout_sec: form.timeout_sec.value,
    notify_on: form.notify_on.value, fail_notify: form.fail_notify.value,
   });
+  if ($('scriptSelect')) $('scriptSelect').value = '';
   try {
    await LP.request('/api/cron/' + (form.id.value ? 'update' : 'create'), {method: 'POST', body});
    closeDrawer($('taskDrawer'));
@@ -355,6 +389,7 @@ $('tzBtn')?.addEventListener('click', () => {
  }
 
  refresh(false);
+ fetchScripts();
  setTimeout(poll, 5000);
  document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(true); });
  // 从 bfcache 恢复时页面 DOM 还是旧的、定时器刚解冻，必须立刻拉一次；
