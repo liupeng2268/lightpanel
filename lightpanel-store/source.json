@@ -1,1 +1,12 @@
-[]
+[
+  {
+    "name": "测试程序（连通性验证）",
+    "desc": "个人商店源连通性测试：脚本类小程序，验证清单渲染与下载安装链路",
+    "icon": "fa-solid fa-flask",
+    "url": "https://raw.githubusercontent.com/liupeng2268/lightpanel/refs/heads/mybase/lightpanel-store/test-app.sh",
+    "cmd": "./test-app.sh",
+    "author": "你",
+    "version": "v0.1.0",
+    "make_exec": true
+  }
+]
