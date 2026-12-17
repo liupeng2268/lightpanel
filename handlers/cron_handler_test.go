@@ -128,25 +128,18 @@ func TestCronManualRunExecutes(t *testing.T) {
 	if tasks[0].LastExit != 0 || tasks[0].LastRunAt == 0 {
 		t.Fatalf("执行结果未记录: %+v", tasks[0])
 	}
-	// 日志两份文件（.log + .meta.json）都应落盘
-	dir := filepath.Join(config.CronLogsDir, created.ID)
-	entries, err := os.ReadDir(dir)
-	if err != nil || len(entries) < 2 {
-		t.Fatalf("日志目录内容 = %v err=%v", entries, err)
+	// 日志落盘检查（C1）：.meta.json 只存元数据，正文在 .log.gz；
+	// 通过读取接口验证（接口负责解压，断言输出可见）。
+	rec = httptest.NewRecorder()
+	apiCronLogs(rec, httptest.NewRequest(http.MethodGet, "/api/cron/logs/"+created.ID, nil))
+	var logs struct {
+		Runs []models.CronRun `json:"runs"`
 	}
-	var metaName string
-	for _, e := range entries {
-		if strings.HasSuffix(e.Name(), ".meta.json") {
-			metaName = e.Name()
-		}
+	if err := json.Unmarshal(rec.Body.Bytes(), &logs); err != nil {
+		t.Fatalf("读取日志失败: %v / %s", err, rec.Body.String())
 	}
-	if metaName == "" {
-		t.Fatalf("日志目录缺少 .meta.json: %v", entries)
-	}
-	data, _ := os.ReadFile(filepath.Join(dir, metaName))
-	var run models.CronRun
-	if err := json.Unmarshal(data, &run); err != nil || !strings.Contains(run.Output, "cron-ok") {
-		t.Fatalf("日志元数据应含输出: data=%s", data)
+	if len(logs.Runs) == 0 || !strings.Contains(logs.Runs[0].Output, "cron-ok") {
+		t.Fatalf("日志应含解压后的输出: %+v", logs.Runs)
 	}
 }
 

@@ -479,20 +479,16 @@ func TestCronTaskReceivesSecretAndLogRedacted(t *testing.T) {
 		return !cronRunning[created.ID]
 	})
 
-	dir := filepath.Join(config.CronLogsDir, created.ID)
-	var logged string
-	entries, _ := os.ReadDir(dir)
-	for _, e := range entries {
-		if strings.HasSuffix(e.Name(), ".meta.json") {
-			var run models.CronRun
-			if data, err := os.ReadFile(filepath.Join(dir, e.Name())); err == nil && json.Unmarshal(data, &run) == nil {
-				logged = run.Output
-			}
-		}
+	// C1：正文在 .log.gz（meta 不再含 Output），走读取接口（负责解压）。
+	rec = httptest.NewRecorder()
+	apiCronLogs(rec, httptest.NewRequest(http.MethodGet, "/api/cron/logs/"+created.ID, nil))
+	var logs struct {
+		Runs []models.CronRun `json:"runs"`
 	}
-	if logged == "" {
-		t.Fatal("未读到任务日志")
+	if err := json.Unmarshal(rec.Body.Bytes(), &logs); err != nil || len(logs.Runs) == 0 {
+		t.Fatalf("读取日志失败: %v / %s", err, rec.Body.String())
 	}
+	logged := logs.Runs[0].Output
 	if !strings.Contains(logged, secretRedactMask) {
 		t.Fatalf("变量值应在日志中打码，实际日志:\n%s", logged)
 	}

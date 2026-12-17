@@ -101,9 +101,14 @@ func TestTaskViewsUseConfiguredZone(t *testing.T) {
 	if err := cronSettingsSet("Asia/Shanghai"); err != nil {
 		t.Fatalf("设置时区失败: %v", err)
 	}
-	// 2026-12-17 03:00 CST == 2026-12-16 19:00 UTC
-	nextUnix := time.Date(2026, 12, 16, 19, 0, 0, 0, time.UTC).Unix()
-	lastUnix := time.Date(2026, 12, 15, 19, 0, 0, 0, time.UTC).Unix()
+	// 动态取「下一个 03:00」：硬编码日期会在当天 03:00 之后误判为已过期
+	//（本测试 12-17 当天就踩过）。last 取前一个 03:00。
+	nextTime, nErr := nextCronRun("0 3 * * *", cronNow())
+	if nErr != nil {
+		t.Fatal(nErr)
+	}
+	nextUnix := nextTime.Unix()
+	lastUnix := nextTime.Add(-24 * time.Hour).Unix()
 	views := taskViews([]models.CronTask{{
 		ID: "t1", Name: "备份", Schedule: "0 3 * * *", Enabled: true,
 		NextRunAt: nextUnix, LastRunAt: lastUnix, LastStatus: "失败", LastExit: 2,
@@ -111,10 +116,10 @@ func TestTaskViewsUseConfiguredZone(t *testing.T) {
 	if len(views) != 1 {
 		t.Fatalf("期望 1 个视图，得到 %d", len(views))
 	}
-	if views[0].NextRunText != "12-17 03:00" {
+	if views[0].NextRunText != nextTime.Format("01-02 15:04") {
 		t.Errorf("next_run_text 应按东八区渲染，得到 %q", views[0].NextRunText)
 	}
-	if !strings.HasPrefix(views[0].LastRunText, "12-16 03:00") || !strings.Contains(views[0].LastRunText, "退出码 2") {
+	if !strings.HasPrefix(views[0].LastRunText, nextTime.Add(-24*time.Hour).Format("01-02 15:04")) || !strings.Contains(views[0].LastRunText, "退出码 2") {
 		t.Errorf("last_run_text 应含东八区时间与退出码，得到 %q", views[0].LastRunText)
 	}
 	if views[0].NextRunPassed {

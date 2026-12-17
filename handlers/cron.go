@@ -2,11 +2,13 @@ package handlers
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"lightpanel/config"
@@ -37,6 +40,7 @@ const (
 	cronMaxTimeout     = 7200
 	cronMaxLogBytes    = 64 * 1024
 	cronLogKeepRuns    = 30
+	cronLogMaxTotalBytes = 32 * 1024 * 1024 // 全部任务日志总量上限（C1：份数之外的字节闸）
 	cronMaxSearchYears = 8 // nextCronRun 的搜索上限（覆盖 2 月 29 日这类低频表达式）
 	cronTickInterval   = time.Second
 )
@@ -344,10 +348,21 @@ func cronTick(now time.Time) {
 		}
 	}
 	cronMu.Unlock()
+	// C1 字节闸：每 60 秒最多扫一次（ReadDir 有成本，不跟 1s tick 同频）；
+	// 总量超上限时按最旧任务目录开始删，与每任务份数闸互补。
+	if now.Unix()-atomic.LoadInt64(&lastCronBudgetPrune) >= 60 {
+		atomic.StoreInt64(&lastCronBudgetPrune, now.Unix())
+		if cronLogsTotalBytes() > cronLogMaxTotalBytes {
+			cronPruneOverBudget()
+		}
+	}
 	for _, t := range due {
 		go runCronTask(t, false)
 	}
 }
+
+// lastCronBudgetPrune 上次全量字节闸扫描时间（throttle 用）。
+var lastCronBudgetPrune int64
 
 // claimCronTask 占住一个任务的执行槽；返回 false 表示已有实例在跑。
 func claimCronTask(id string) bool {
@@ -469,6 +484,33 @@ func (l *cronLimitedWriter) Write(p []byte) (int, error) {
 
 // writeCronLog 把单次执行结果写成 .log（人类可读）与 .meta.json（供 API 读取）两份文件。
 // 返回输出是否因超限被截断。
+// writeGzipFile 把内容 gzip 后落盘（C1：日志单一压缩存储）。
+func writeGzipFile(path string, content []byte) error {
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	if _, err := zw.Write(content); err != nil {
+		return err
+	}
+	if err := zw.Close(); err != nil {
+		return err
+	}
+	return os.WriteFile(path, buf.Bytes(), 0600)
+}
+
+// readGzipFile 读并解压 gzip 文件；文件不存在返回错误。
+func readGzipFile(path string) ([]byte, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	zr, err := gzip.NewReader(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	defer zr.Close()
+	return io.ReadAll(zr)
+}
+
 func writeCronLog(t models.CronTask, start time.Time, duration time.Duration, exitCode int, status, output string) bool {
 	dir := filepath.Join(config.CronLogsDir, t.ID)
 	if err := os.MkdirAll(dir, 0755); err != nil {
@@ -477,18 +519,20 @@ func writeCronLog(t models.CronTask, start time.Time, duration time.Duration, ex
 	name := fmt.Sprintf("run-%d", start.Unix())
 	truncated := strings.Contains(output, "已截断")
 
+	// C1 单一压缩存储：正文只落 .log.gz（gzip），meta.json 只存元数据。
+	// 旧版同一份内容写两遍（.log 明文 + meta 的 Output 字段），磁盘双倍占用。
 	var head strings.Builder
 	fmt.Fprintf(&head, "# 定时任务执行日志\n# 任务: %s\n# 开始: %s\n# 结束: %s\n# 耗时: %s\n# 退出码: %d\n# 状态: %s\n---\n",
 		t.Name, start.Format("2006-01-02 15:04:05"), cronNow().Format("2006-01-02 15:04:05"),
 		formatDuration(duration), exitCode, status)
 	body := head.String() + output + "\n"
-	if err := os.WriteFile(filepath.Join(dir, name+".log"), []byte(body), 0600); err != nil {
+	if err := writeGzipFile(filepath.Join(dir, name+".log.gz"), []byte(body)); err != nil {
 		return truncated
 	}
 	meta := models.CronRun{
 		TaskID: t.ID, TaskName: t.Name, StartedAt: start.Unix(),
 		Duration: duration.Milliseconds() / 1000, ExitCode: exitCode, Status: status,
-		Output: output, Truncated: truncated,
+		Truncated: truncated,
 	}
 	if data, mErr := json.Marshal(meta); mErr == nil {
 		_ = os.WriteFile(filepath.Join(dir, name+".meta.json"), data, 0600)
@@ -496,18 +540,22 @@ func writeCronLog(t models.CronTask, start time.Time, duration time.Duration, ex
 	return truncated
 }
 
-// pruneCronLogs 每任务只保留最近 cronLogKeepRuns 次执行，按文件名（unix 秒）排序删旧。
+// pruneCronLogs 清理任务日志（C1 双闸）：
+//   1. 份数闸：每任务保留最近 cronLogKeepRuns 次执行；
+//   2. 字节闸：全部任务日志总量超 cronLogMaxTotalBytes 时，从最旧开始删；
+//   3. 迁移：旧版明文 .log 见到就压缩成 .log.gz（一次性自愈，不丢数据）。
 func pruneCronLogs(taskID string) {
 	dir := filepath.Join(config.CronLogsDir, taskID)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return
 	}
-	type file struct {
-		name string
+	type run struct {
+		base string // run-<unix>（不含扩展名）
 		mod  time.Time
 	}
-	var files []file
+	var runs []run
+	seen := map[string]bool{}
 	for _, e := range entries {
 		if e.IsDir() {
 			continue
@@ -520,16 +568,115 @@ func pruneCronLogs(taskID string) {
 		if iErr != nil {
 			continue
 		}
-		files = append(files, file{name: name, mod: info.ModTime()})
+		base := strings.TrimSuffix(name, ".meta.json")
+		runs = append(runs, run{base: base, mod: info.ModTime()})
+		seen[base] = true
 	}
-	if len(files) <= cronLogKeepRuns {
+	// 迁移：旧明文 .log → .log.gz（保留最新一份之外的全部压缩）。
+	for _, r := range runs {
+		logPath := filepath.Join(dir, r.base+".log")
+		gzPath := filepath.Join(dir, r.base+".log.gz")
+		if _, sErr := os.Stat(logPath); sErr == nil {
+			if _, gErr := os.Stat(gzPath); gErr != nil {
+				if data, rErr := os.ReadFile(logPath); rErr == nil {
+					_ = writeGzipFile(gzPath, data)
+				}
+			}
+			_ = os.Remove(logPath)
+		}
+	}
+	// 孤儿 .log（无 meta.json 的残留）直接清。
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".log") {
+			continue
+		}
+		base := strings.TrimSuffix(e.Name(), ".log")
+		if !seen[base] {
+			_ = os.Remove(filepath.Join(dir, e.Name()))
+		}
+	}
+	if len(runs) <= cronLogKeepRuns {
 		return
 	}
-	sort.Slice(files, func(i, j int) bool { return files[i].mod.Before(files[j].mod) })
-	for _, f := range files[:len(files)-cronLogKeepRuns] {
-		base := strings.TrimSuffix(f.name, ".meta.json")
-		_ = os.Remove(filepath.Join(dir, base+".meta.json"))
-		_ = os.Remove(filepath.Join(dir, base+".log"))
+	sort.Slice(runs, func(i, j int) bool { return runs[i].mod.Before(runs[j].mod) })
+	for _, r := range runs[:len(runs)-cronLogKeepRuns] {
+		_ = os.Remove(filepath.Join(dir, r.base+".meta.json"))
+		_ = os.Remove(filepath.Join(dir, r.base+".log.gz"))
+		_ = os.Remove(filepath.Join(dir, r.base+".log"))
+	}
+}
+
+// cronLogsTotalBytes 统计 cron_logs 目录总字节（字节闸用）。
+func cronLogsTotalBytes() int64 {
+	var total int64
+	root := config.CronLogsDir
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return 0
+	}
+	for _, e := range entries {
+		if e.IsDir() {
+			sub, sErr := os.ReadDir(filepath.Join(root, e.Name()))
+			if sErr != nil {
+				continue
+			}
+			for _, f := range sub {
+				if info, iErr := f.Info(); iErr == nil {
+					total += info.Size()
+				}
+			}
+		}
+	}
+	return total
+}
+
+// cronPruneOverBudget 全量字节闸：总量超上限时按目录 mtime 从旧到新删任务目录。
+// 由调度器周期调用（与 pruneCronLogs 的每任务份数闸互补）。
+func cronPruneOverBudget() {
+	root := config.CronLogsDir
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return
+	}
+	type dir struct {
+		name string
+		mod  time.Time
+		size int64
+	}
+	var dirs []dir
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		info, iErr := e.Info()
+		if iErr != nil {
+			continue
+		}
+		var size int64
+		sub, sErr := os.ReadDir(filepath.Join(root, e.Name()))
+		if sErr == nil {
+			for _, f := range sub {
+				if fInfo, fErr := f.Info(); fErr == nil {
+					size += fInfo.Size()
+				}
+			}
+		}
+		dirs = append(dirs, dir{name: e.Name(), mod: info.ModTime(), size: size})
+	}
+	total := int64(0)
+	for _, d := range dirs {
+		total += d.size
+	}
+	if total <= cronLogMaxTotalBytes {
+		return
+	}
+	sort.Slice(dirs, func(i, j int) bool { return dirs[i].mod.Before(dirs[j].mod) })
+	for _, d := range dirs {
+		if total <= cronLogMaxTotalBytes {
+			break
+		}
+		_ = os.RemoveAll(filepath.Join(root, d.name))
+		total -= d.size
 	}
 }
 
@@ -893,9 +1040,18 @@ func apiCronLogs(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		var run models.CronRun
-		if json.Unmarshal(data, &run) == nil {
-			runs = append(runs, run)
+		if json.Unmarshal(data, &run) != nil {
+			continue
 		}
+		// C1 读取：正文优先 .log.gz（解压），其次旧明文 .log；
+		// 都没有时保留 meta 自带的 Output（旧版 meta 自带正文，升级兼容）。
+		base := strings.TrimSuffix(e.Name(), ".meta.json")
+		if b, gErr := readGzipFile(filepath.Join(dir, base+".log.gz")); gErr == nil {
+			run.Output = string(b)
+		} else if b, lErr := os.ReadFile(filepath.Join(dir, base+".log")); lErr == nil {
+			run.Output = string(b)
+		}
+		runs = append(runs, run)
 	}
 	// 最新在前
 	for i, j := 0, len(runs)-1; i < j; i, j = i+1, j-1 {
