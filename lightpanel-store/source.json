@@ -4,7 +4,7 @@
     "desc": "轻量级网站/服务器监控面板：多节点上报、Uptime Kuma 兼容、一键部署。v1.6.2",
     "icon": "fa-solid fa-heart-pulse",
     "url": "https://github.com/komari-monitor/komari/releases/download/1.6.2/komari-linux-{{arch}}",
-    "cmd": "./komari-linux-{{arch}}",
+    "cmd": "./komari-linux-{{arch}} server",
     "author": "komari-monitor",
     "version": "1.6.2",
     "make_exec": true
