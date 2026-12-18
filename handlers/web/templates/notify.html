@@ -34,7 +34,10 @@
 </head>
 <body>
 <div class="bg-layer"{{if getBgUrl}} style="background-image:url('{{getBgUrl}}')"{{end}}></div>
-<div class="page">
+{{.Sidebar}}
+<div class="main">
+{{.Topbar}}
+<div class="content">
 <div class="page-head">
   <div>
     <h1><i class="fa-solid fa-bell" style="color:#f59e0b;margin-right:0.4rem"></i>通知渠道</h1>

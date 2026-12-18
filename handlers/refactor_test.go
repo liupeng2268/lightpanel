@@ -306,3 +306,22 @@ func TestSidebarNumbersStayNumeric(t *testing.T) {
 		}
 	}
 }
+
+// 侧栏/顶栏回归（2026-12-18）：notify/scripts 两页初版漏了 {{.Sidebar}}/{{.Topbar}}，
+// 整页没有侧栏且有布局错位。所有独立页面模板都必须带这套布局骨架。
+func TestStandalonePagesIncludeLayoutChrome(t *testing.T) {
+	for _, name := range []string{"secrets", "notify", "scripts", "cron"} {
+		t.Run(name, func(t *testing.T) {
+			raw, err := webFiles.ReadFile("web/templates/" + name + ".html")
+			if err != nil {
+				t.Fatal(err)
+			}
+			body := string(raw)
+			for _, token := range []string{"{{.Sidebar}}", "{{.Topbar}}", `<div class="main">`, `<div class="content">`} {
+				if !strings.Contains(body, token) {
+					t.Fatalf("%s 模板缺少布局骨架 %s（侧栏/顶栏会消失）", name, token)
+				}
+			}
+		})
+	}
+}
