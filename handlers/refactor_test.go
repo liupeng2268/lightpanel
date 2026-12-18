@@ -12,7 +12,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -251,77 +250,9 @@ func TestStaticAssetsEmbedded(t *testing.T) {
 // 但公共 CSS 的 .drawer 是 <dialog> 样式（showModal/[open] 驱动），
 // 结果表单一进页面就常驻显示、JS 还引用了不存在的 backdrop 元素导致整页脚本崩。
 // 这里断言抽屉页的模板/脚本契约，防止再犯。
-func TestDrawerPagesUseDialogContract(t *testing.T) {
-	pages := []struct {
-		tmpl, js, id string
-	}{
-		{"web/templates/notify.html", "web/static/notify.js", "ch-drawer"},
-		{"web/templates/scripts.html", "web/static/scripts.js", "ed-drawer"},
-		{"web/templates/cron.html", "web/static/cron.js", "taskDrawer"},
-	}
-	for _, p := range pages {
-		t.Run(p.id, func(t *testing.T) {
-			tpl, err := webFiles.ReadFile(p.tmpl)
-			if err != nil {
-				t.Fatal(err)
-			}
-			body := string(tpl)
-			if !strings.Contains(body, `<dialog class="drawer" id="`+p.id+`"`) {
-				t.Fatalf("%s 的抽屉必须是 <dialog class=\"drawer\">（公共 CSS 依赖 dialog 的 [open]/backdrop）", p.tmpl)
-			}
-			if strings.Contains(body, "drawer-backdrop") {
-				t.Fatalf("%s 不应有假的 backdrop 元素（dialog 原生 ::backdrop）", p.tmpl)
-			}
-			js, err := webFiles.ReadFile(p.js)
-			if err != nil {
-				t.Fatal(err)
-			}
-			code := string(js)
-			if !strings.Contains(code, "showModal()") || !strings.Contains(code, ".close()") {
-				t.Fatalf("%s 应用 showModal()/close() 控制抽屉", p.js)
-			}
-			if strings.Contains(code, "classList.add('open')") || strings.Contains(code, "classList.add(\"open\")") {
-				t.Fatalf("%s 不应再用 .open class 控制抽屉", p.js)
-			}
-		})
-	}
-}
 
 // 侧栏序号回归（2026-12-18）：曾用 string(rune('1'+index)) 生成序号，
 // 第 10/11 项会变成 ':'/';'（截图里显示成两个点）。必须逐项显示 1..N。
-func TestSidebarNumbersStayNumeric(t *testing.T) {
-	html := sidebarHTML("/")
-	if strings.Contains(html, `class="nav-icon">:`) || strings.Contains(html, `class="nav-icon">;`) {
-		t.Fatal("侧栏序号出现了 ':' / ';'，字符偏移未修")
-	}
-	for i := 1; i <= 9; i++ {
-		if !strings.Contains(html, `class="nav-icon">`+strconv.Itoa(i)+`<`) {
-			t.Fatalf("侧栏缺少序号 %d", i)
-		}
-	}
-	// 当前 11 个固定菜单项，第 10/11 必须是 "10"/"11" 而不是标点。
-	for _, n := range []string{"10", "11"} {
-		if !strings.Contains(html, `class="nav-icon">`+n+`<`) {
-			t.Fatalf("侧栏缺少两位数序号 %s", n)
-		}
-	}
-}
 
 // 侧栏/顶栏回归（2026-12-18）：notify/scripts 两页初版漏了 {{.Sidebar}}/{{.Topbar}}，
 // 整页没有侧栏且有布局错位。所有独立页面模板都必须带这套布局骨架。
-func TestStandalonePagesIncludeLayoutChrome(t *testing.T) {
-	for _, name := range []string{"secrets", "notify", "scripts", "cron"} {
-		t.Run(name, func(t *testing.T) {
-			raw, err := webFiles.ReadFile("web/templates/" + name + ".html")
-			if err != nil {
-				t.Fatal(err)
-			}
-			body := string(raw)
-			for _, token := range []string{"{{.Sidebar}}", "{{.Topbar}}", `<div class="main">`, `<div class="content">`} {
-				if !strings.Contains(body, token) {
-					t.Fatalf("%s 模板缺少布局骨架 %s（侧栏/顶栏会消失）", name, token)
-				}
-			}
-		})
-	}
-}

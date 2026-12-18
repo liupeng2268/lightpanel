@@ -31,6 +31,7 @@
 - `go vet ./...` 0 告警、`go test ./...` 全绿
 - `golangci-lint run` 0 告警（配置见 `.golangci.yml`，基线于 2026-12-13 修至 0；未装工具时 `build.sh` 会跳过，但 CI 会跑）
 - 行为改动 = 源码 + 测试 + `CHANGELOG.md` 条目，同一次提交（B2）
+- **新页面必须照抄现有页面的布局骨架与组件契约**（D8）：侧栏/顶栏 `{{.Sidebar}}/{{.Topbar}}` + `.main/.content`；抽屉用 `<dialog class="drawer">` + `showModal()/close()`（不是 `<aside>` + `.open`）；序号用 `strconv.Itoa`（不是字符算术）。`go test ./handlers/ -run TestPageContract` 自动检查所有独立页面，新增页面自动纳入
 - 进程管理相关改动必须覆盖三类边界：进程活但无 `pid.pid`、`pid.pid` 在但进程已死、PID 被复用（D3）
 - 新增第三方依赖须登记到 `docs/依赖许可证清单.md` 并跑 `scripts/check_licenses.sh` 复核（D5）
 - 部署或**回滚**后按 `docs/部署与回滚验证清单.md` 逐项验收（E1~E5）
