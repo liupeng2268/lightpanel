@@ -245,3 +245,43 @@ func TestStaticAssetsEmbedded(t *testing.T) {
 		}
 	}
 }
+
+// 抽屉回归（2026-12-18）：notify/scripts 曾误用 <aside class="drawer"> + .open，
+// 但公共 CSS 的 .drawer 是 <dialog> 样式（showModal/[open] 驱动），
+// 结果表单一进页面就常驻显示、JS 还引用了不存在的 backdrop 元素导致整页脚本崩。
+// 这里断言抽屉页的模板/脚本契约，防止再犯。
+func TestDrawerPagesUseDialogContract(t *testing.T) {
+	pages := []struct {
+		tmpl, js, id string
+	}{
+		{"web/templates/notify.html", "web/static/notify.js", "ch-drawer"},
+		{"web/templates/scripts.html", "web/static/scripts.js", "ed-drawer"},
+		{"web/templates/cron.html", "web/static/cron.js", "taskDrawer"},
+	}
+	for _, p := range pages {
+		t.Run(p.id, func(t *testing.T) {
+			tpl, err := webFiles.ReadFile(p.tmpl)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body := string(tpl)
+			if !strings.Contains(body, `<dialog class="drawer" id="`+p.id+`"`) {
+				t.Fatalf("%s 的抽屉必须是 <dialog class=\"drawer\">（公共 CSS 依赖 dialog 的 [open]/backdrop）", p.tmpl)
+			}
+			if strings.Contains(body, "drawer-backdrop") {
+				t.Fatalf("%s 不应有假的 backdrop 元素（dialog 原生 ::backdrop）", p.tmpl)
+			}
+			js, err := webFiles.ReadFile(p.js)
+			if err != nil {
+				t.Fatal(err)
+			}
+			code := string(js)
+			if !strings.Contains(code, "showModal()") || !strings.Contains(code, ".close()") {
+				t.Fatalf("%s 应用 showModal()/close() 控制抽屉", p.js)
+			}
+			if strings.Contains(code, "classList.add('open')") || strings.Contains(code, "classList.add(\"open\")") {
+				t.Fatalf("%s 不应再用 .open class 控制抽屉", p.js)
+			}
+		})
+	}
+}

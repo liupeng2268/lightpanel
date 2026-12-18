@@ -37,6 +37,15 @@
 - 测试 `cron_logs_test.go`（5 例）：压缩存储与解压读取、份数闸、字节闸、旧 .log 迁移、旧 meta 回退；gzip 写入与字节闸做反向验证。修两个既有测试的日期脆性（时区测试硬编码 12-17 当天必挂 → 动态取下一个 03:00）与 C1 适配（密钥日志测试改走读取接口）。
 - 零新增依赖（compress/gzip 标准库）。
 
+## [v1.3.2-alt.30] - 2026-12-18
+
+**上游基线**：`v1.3.2` = `4135bab`
+
+### 变更
+
+- **修通知渠道页/脚本区页的抽屉显示 bug**：两个页面误用 `<aside class="drawer">` + `.open` class 控制抽屉，而公共 CSS 的 `.drawer` 是 `<dialog>` 样式（依赖 `[open]` 与原生 `::backdrop`）——结果「新建渠道/脚本编辑」表单一进页面就常驻显示，且 JS 引用了不存在的 backdrop 元素抛错导致整个页面脚本停止（列表与发送记录都无法渲染）。按 cron 页正确样板改为 `<dialog class="drawer">` + `showModal()/close()`，用 `data-close-drawer` 公共委托关闭。
+- 新增回归测试 `TestDrawerPagesUseDialogContract`：断言三个抽屉页（notify/scripts/cron）模板用 `<dialog>`、JS 用 `showModal()/close()`、无假 backdrop、无 `.open` class；反向验证（改回 aside）测试必失败。
+
 每个版本段与 git tag 一一对应（F4）。
 
 ## [v1.3.2-alt.26] - 2026-12-16

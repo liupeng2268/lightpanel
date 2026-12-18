@@ -69,14 +69,14 @@
     form.content.value = script ? loadContent(script.name) : '';
     document.getElementById('ed-title').textContent = script ? '编辑 ' + script.name : '新建脚本';
     updateCount();
-    document.getElementById('ed-drawer').classList.add('open');
-    document.getElementById('ed-bd').classList.add('open');
+    var d = document.getElementById('ed-drawer');
+    if (!d.open) d.showModal();
     if (!script) form.name.focus();
   }
 
   function closeEditor() {
-    document.getElementById('ed-drawer').classList.remove('open');
-    document.getElementById('ed-bd').classList.remove('open');
+    var d = document.getElementById('ed-drawer');
+    if (d.open) d.close();
     state.editing = null;
   }
 
@@ -189,8 +189,6 @@
   });
 
   document.getElementById('btn-new').addEventListener('click', function () { openEditor(null); });
-  document.getElementById('ed-close').addEventListener('click', closeEditor);
-  document.getElementById('ed-bd').addEventListener('click', closeEditor);
   document.getElementById('ed-form').addEventListener('submit', saveScript);
   document.querySelector('#ed-form [name=content]').addEventListener('keydown', function (e) {
     if (e.key === 'Tab') { editorTab(e); return; }

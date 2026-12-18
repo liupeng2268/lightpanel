@@ -57,11 +57,10 @@
 <div id="log-list"><div class="nc-log" style="color:var(--text2)">加载中…</div></div>
 </div>
 
-<div class="drawer-backdrop" id="ch-drawer-bd"></div>
-<aside class="drawer" id="ch-drawer">
+<dialog class="drawer" id="ch-drawer" aria-label="渠道表单">
   <div class="drawer-head">
     <h3 id="ch-drawer-title">新建渠道</h3>
-    <button class="icon-btn" id="ch-drawer-close"><i class="fa-solid fa-xmark"></i></button>
+    <button type="button" class="btn btn-ghost btn-sm" data-close-drawer>关闭</button>
   </div>
   <form id="ch-form" class="drawer-body">
     <input type="hidden" name="id">
@@ -84,7 +83,7 @@
       <button type="submit" class="btn btn-primary">保存</button>
     </div>
   </form>
-</aside>
+</dialog>
 
 {{template "layout_js" .}}
 <script src="{{asset "notify.js"}}"></script>

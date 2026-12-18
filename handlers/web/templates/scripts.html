@@ -48,11 +48,10 @@
 </div>
 
 <!-- 新建/编辑抽屉 -->
-<div class="drawer-backdrop" id="ed-bd"></div>
-<aside class="drawer" id="ed-drawer">
+<dialog class="drawer" id="ed-drawer" aria-label="脚本编辑器">
   <div class="drawer-head">
     <h3 id="ed-title">新建脚本</h3>
-    <button class="icon-btn" id="ed-close"><i class="fa-solid fa-xmark"></i></button>
+    <button type="button" class="btn btn-ghost btn-sm" data-close-drawer>关闭</button>
   </div>
   <form id="ed-form" class="drawer-body">
     <div class="scr-drawer-field">
@@ -73,7 +72,7 @@
       <button type="submit" class="btn btn-primary">保存</button>
     </div>
   </form>
-</aside>
+</dialog>
 
 {{template "layout_js" .}}
 <script src="{{asset "scripts.js"}}"></script>

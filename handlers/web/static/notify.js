@@ -137,13 +137,13 @@
     form.querySelector('[name=name]').value = ch ? ch.name : '';
     form.querySelector('[name=enabled]').checked = ch ? ch.enabled : true;
     renderFields();
-    document.getElementById('ch-drawer').classList.add('open');
-    document.getElementById('ch-drawer-bd').classList.add('open');
+    var d = document.getElementById('ch-drawer');
+    if (!d.open) d.showModal();
   }
 
   function closeDrawer() {
-    document.getElementById('ch-drawer').classList.remove('open');
-    document.getElementById('ch-drawer-bd').classList.remove('open');
+    var d = document.getElementById('ch-drawer');
+    if (d.open) d.close();
   }
 
   function collectForm() {
@@ -209,8 +209,6 @@
   }
 
   document.getElementById('btn-add-channel').addEventListener('click', function () { openDrawer(null); });
-  document.getElementById('ch-drawer-close').addEventListener('click', closeDrawer);
-  document.getElementById('ch-drawer-bd').addEventListener('click', closeDrawer);
   document.querySelector('#ch-form [name=type]').addEventListener('change', renderFields);
   document.getElementById('ch-form').addEventListener('submit', function (e) { e.preventDefault(); saveChannel(); });
   document.getElementById('ch-test-btn').addEventListener('click', function () {
