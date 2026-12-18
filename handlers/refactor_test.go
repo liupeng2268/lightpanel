@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -283,5 +284,25 @@ func TestDrawerPagesUseDialogContract(t *testing.T) {
 				t.Fatalf("%s 不应再用 .open class 控制抽屉", p.js)
 			}
 		})
+	}
+}
+
+// 侧栏序号回归（2026-12-18）：曾用 string(rune('1'+index)) 生成序号，
+// 第 10/11 项会变成 ':'/';'（截图里显示成两个点）。必须逐项显示 1..N。
+func TestSidebarNumbersStayNumeric(t *testing.T) {
+	html := sidebarHTML("/")
+	if strings.Contains(html, `class="nav-icon">:`) || strings.Contains(html, `class="nav-icon">;`) {
+		t.Fatal("侧栏序号出现了 ':' / ';'，字符偏移未修")
+	}
+	for i := 1; i <= 9; i++ {
+		if !strings.Contains(html, `class="nav-icon">`+strconv.Itoa(i)+`<`) {
+			t.Fatalf("侧栏缺少序号 %d", i)
+		}
+	}
+	// 当前 11 个固定菜单项，第 10/11 必须是 "10"/"11" 而不是标点。
+	for _, n := range []string{"10", "11"} {
+		if !strings.Contains(html, `class="nav-icon">`+n+`<`) {
+			t.Fatalf("侧栏缺少两位数序号 %s", n)
+		}
 	}
 }

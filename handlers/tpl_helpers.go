@@ -4,6 +4,7 @@ import (
 	"html"
 	"lightpanel/config"
 	"net/url"
+	"strconv"
 	"strings"
 )
 
@@ -27,7 +28,7 @@ func sidebarHTML(active string) string {
 		if it.path == active || (it.path != "/" && strings.HasPrefix(active, it.path)) {
 			cls = "active"
 		}
-		nav += `<a href="` + it.path + `" class="` + cls + `"><span class="nav-icon">` + string(rune('1'+index)) + `</span><span class="nav-long">` + it.long + `</span><span class="nav-short">` + it.short + `</span></a>`
+		nav += `<a href="` + it.path + `" class="` + cls + `"><span class="nav-icon">` + strconv.Itoa(index+1) + `</span><span class="nav-long">` + it.long + `</span><span class="nav-short">` + it.short + `</span></a>`
 	}
 	for _, page := range getCustomPages() {
 		pageName := strings.TrimSuffix(page, ".html")
