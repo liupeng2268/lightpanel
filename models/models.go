@@ -256,3 +256,48 @@ type SecretStore struct {
 	KeyFingerprint string        `json:"key_fingerprint"`
 	Items          []SecretEntry `json:"items"`
 }
+
+// RemoteConfig 是「节点互联 + 远程执行」（C3）的开关。默认全关：
+// 这两个开关分别对应两个不同风险面，必须分开——
+//   Enabled    允许本面板主动探活/派发到别的节点（出站）；
+//   AcceptExec 允许别的节点在本面板执行命令（入站，等于对外开放命令执行）。
+// 入站还额外要求环境变量 LIGHTPANEL_REMOTE_TOKEN 存在，两者缺一不生效。
+type RemoteConfig struct {
+	Enabled    bool `json:"enabled"`
+	AcceptExec bool `json:"accept_exec"`
+}
+
+// RemoteNode 是登记的一个远端面板。TokenEnc 用 T3 的 AES-256-GCM 加密落盘
+// （AAD 绑定 "node:"+ID），明文只在调用那一瞬间存在于内存——与通知渠道同一条边界。
+// Last* 字段是探活结果，由探活接口维护，不作为可信状态展示。
+type RemoteNode struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	URL       string `json:"url"`
+	TokenEnc  string `json:"token_enc,omitempty"`
+	CreatedAt int64  `json:"created_at"`
+
+	LastProbeAt  int64  `json:"last_probe_at,omitempty"`
+	LastProbeOK  bool   `json:"last_probe_ok,omitempty"`
+	LastProbeMsg string `json:"last_probe_msg,omitempty"`
+	LastVersion  string `json:"last_version,omitempty"`
+}
+
+// RemoteNodeStore 是节点登记表。
+type RemoteNodeStore struct {
+	Nodes []RemoteNode `json:"nodes"`
+}
+
+// RemoteAudit 是一次远程执行的审计记录（入站与出站共用同一结构）。
+// Command 存的是脱敏后的命令文本：命令里可能带凭据，审计文件不是明文仓库。
+type RemoteAudit struct {
+	At      int64  `json:"at"`
+	Dir     string `json:"dir"` // inbound = 被别的节点调用；outbound = 本面板派发
+	Source  string `json:"source"`
+	Node    string `json:"node,omitempty"`
+	Command string `json:"command"`
+	Status  string `json:"status"`
+	Exit    int    `json:"exit"`
+	DurMs   int64  `json:"dur_ms"`
+	Trunc   bool   `json:"trunc"`
+}

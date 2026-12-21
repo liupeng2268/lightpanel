@@ -8,6 +8,12 @@
 <title>系统监控 - 朱雀面板</title>
 <style>
 {{template "layout_css" .}}
+.proc-filter{display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap;margin-bottom:0.6rem}
+.proc-chips{display:flex;gap:0.25rem;flex-wrap:wrap}
+.proc-chip{padding:0.25rem 0.7rem;font-size:0.7rem;border-radius:999px;border:1px solid var(--border);background:transparent;color:var(--text2);cursor:pointer}
+.proc-chip.active{border-color:var(--accent,#3b82f6);color:var(--accent,#3b82f6);background:var(--accent-bg,rgba(59,130,246,0.12))}
+.proc-stat{font-size:0.7rem;color:var(--text2);white-space:nowrap}
+.proc-empty{font-size:0.75rem;color:var(--text2);padding:0.6rem 0.2rem}
 </style>
 </head>
 <body>
@@ -64,6 +70,18 @@
 <h3 style="font-size:0.9rem;font-weight:600;color:var(--text)">进程列表</h3>
 <span style="font-size:0.7rem;color:var(--text2)" id="refreshStatus">按内存降序 · 括号内为占容器限额比例 · 每 5 秒局部更新</span>
 </div>
+<!-- 筛选条：只做前端过滤（隐藏行），不重新请求后端。
+     进程表是增量更新 + 滚动位置保持的，过滤若改成"删行/重建"会把这两件事一起破坏。 -->
+<div class="proc-filter">
+<input class="input" id="procSearch" type="search" placeholder="搜索进程名或 PID" autocomplete="off" style="flex:1;min-width:120px">
+<div class="proc-chips" id="procOwnerChips">
+<button type="button" class="proc-chip active" data-owner="">全部</button>
+<button type="button" class="proc-chip" data-owner="面板">面板</button>
+<button type="button" class="proc-chip" data-owner="应用">应用</button>
+<button type="button" class="proc-chip" data-owner="系统">系统</button>
+</div>
+<span class="proc-stat" id="procFilterStat"></span>
+</div>
 <div class="proc-wrap">
 <table class="proc-table">
 <thead><tr><th>名称</th><th>PID</th><th>CPU</th><th>内存（RSS）</th><th>归属</th><th>操作</th></tr></thead>
@@ -81,6 +99,7 @@
 </tbody>
 </table>
 </div>
+<div class="proc-empty" id="procEmpty" hidden>没有匹配的进程。清空搜索框或切换归属筛选。</div>
 </div>
 </div>
 </div>

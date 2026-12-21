@@ -66,6 +66,7 @@ func SetupRoutes() {
 	mux.HandleFunc("/setting/save-logo", authWithCSRF(saveLogo))
 	mux.HandleFunc("/setting/save-bark", authWithCSRF(saveBark))
 	mux.HandleFunc("/setting/save-terminal", authWithCSRF(saveTerminal))
+	mux.HandleFunc("/setting/save-remote", authWithCSRF(saveRemote))
 	mux.HandleFunc("/setting/backup", authWithCSRF(backupData))
 	mux.HandleFunc("/setting/restore", authWithCSRF(restoreData))
 	mux.HandleFunc("/setting/upload-page", authWithCSRF(uploadPage))
@@ -124,6 +125,19 @@ func SetupRoutes() {
 	mux.HandleFunc("/api/notify/channels", auth(apiNotifyChannels))
 	mux.HandleFunc("/api/notify/test", authWithCSRF(apiNotifyTest))
 	mux.HandleFunc("/api/notify/delete", authWithCSRF(apiNotifyDelete))
+	// 节点互联 + 远程执行（C3，alt.33）：默认关闭，配置 remote.json + 环境变量令牌。
+	// 面板侧管理接口走 auth/authWithCSRF（浏览器登录态）。
+	mux.HandleFunc("/remote", auth(remotePage))
+	mux.HandleFunc("/api/remote/nodes", auth(apiRemoteNodes))
+	mux.HandleFunc("/api/remote/node/add", authWithCSRF(apiRemoteNodeAdd))
+	mux.HandleFunc("/api/remote/node/delete", authWithCSRF(apiRemoteNodeDel))
+	mux.HandleFunc("/api/remote/probe", authWithCSRF(apiRemoteProbe))
+	mux.HandleFunc("/api/remote/dispatch", authWithCSRF(apiRemoteDispatch))
+	mux.HandleFunc("/api/remote/audit", auth(apiRemoteAudit))
+	// 机器对机器两条：不包 auth()——那是浏览器会话，跨机不该带 Cookie，
+	// 且 auth 对未登录 302 而机器调用方不会跟随。鉴权在 handler 内做（403/401/429）。
+	mux.HandleFunc("/api/remote/status", remoteStatusForPeer)
+	mux.HandleFunc("/api/remote/exec", remoteExecInbound)
 
 	http.Handle("/", mux)
 }

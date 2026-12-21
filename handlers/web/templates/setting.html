@@ -85,6 +85,15 @@
 </form>
 </div>
 <div class="glass" style="padding:1rem;margin-top:0.8rem">
+<h3 style="font-size:0.9rem;font-weight:600;color:var(--text);margin-bottom:0.8rem"><i class="fa-solid fa-network-wired" style="color:#38bdf8;margin-right:0.3rem"></i>节点互联</h3>
+<form action="/setting/save-remote" method="post" style="display:grid;gap:0.5rem">
+<label class="check-label"><input type="checkbox" name="enabled" value="1"{{if .RemoteEnabled}} checked{{end}}><div class="check-box"><i class="fa-solid fa-check"></i></div><span style="color:var(--text2);font-size:0.78rem">启用节点互联（登记其它面板并探活/派发命令，默认关闭）</span></label>
+<label class="check-label"><input type="checkbox" name="accept_exec" value="1"{{if .RemoteAcceptExec}} checked{{end}}><div class="check-box"><i class="fa-solid fa-check"></i></div><span style="color:var(--text2);font-size:0.78rem">接受远程执行（允许持令牌的其它节点在本面板执行命令——风险高于上一项，默认关闭）</span></label>
+<div style="font-size:0.68rem;color:var(--text2)">令牌从环境变量 LIGHTPANEL_REMOTE_TOKEN 读取（至少 16 字节，双方完全一致），不落盘、不进任务环境。当前状态：{{if .RemoteTokenReady}}已注入{{else}}未注入——开启后节点页会显示引导{{end}}</div>
+<button class="btn btn-primary" style="width:100%"><i class="fa-solid fa-save"></i>保存节点互联设置</button>
+</form>
+</div>
+<div class="glass" style="padding:1rem;margin-top:0.8rem">
 <h3 style="font-size:0.9rem;font-weight:600;color:var(--text);margin-bottom:0.8rem"><i class="fa-solid fa-file-circle-plus" style="color:#f59e0b;margin-right:0.3rem"></i>自定义页面</h3>
 <form action="/setting/upload-page" method="post" enctype="multipart/form-data" style="display:grid;gap:0.5rem">
 <div style="display:flex;gap:0.3rem;align-items:center">

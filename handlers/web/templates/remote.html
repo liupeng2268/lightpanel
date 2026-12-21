@@ -1,0 +1,134 @@
+{{define "remote"}}<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<link rel="stylesheet" href="{{asset "panel.css"}}">
+<script src="{{asset "shell.js"}}"></script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>节点互联 - 朱雀面板</title>
+<style>
+{{template "layout_css" .}}
+.rm-banner{display:flex;gap:0.7rem;align-items:flex-start;padding:0.9rem 1.1rem;border-radius:9px;font-size:0.78rem;line-height:1.6;margin-bottom:1rem;border:1px solid}
+.rm-banner.warn{background:rgba(245,158,11,0.08);border-color:rgba(245,158,11,0.35);color:var(--text)}
+.rm-banner.info{background:var(--card-h);border-color:var(--border);color:var(--text2)}
+.rm-banner strong{color:var(--text)}
+.rm-node{display:flex;align-items:center;gap:0.9rem;padding:0.85rem 1.1rem}
+.rm-main{flex:1;min-width:0}
+.rm-name{font:600 0.86rem/1.5 var(--font,system-ui);color:var(--text);overflow-wrap:anywhere}
+.rm-meta{font-size:0.7rem;color:var(--text2);margin-top:3px;display:flex;gap:0.6rem;flex-wrap:wrap}
+.rm-url{font-family:monospace;font-size:0.7rem;color:var(--text2);overflow-wrap:anywhere}
+.rm-state{font-size:0.68rem;padding:1px 7px;border-radius:10px;white-space:nowrap}
+.rm-state.ok{background:rgba(16,185,129,0.12);color:#34d399;border:1px solid rgba(16,185,129,0.25)}
+.rm-state.bad{background:rgba(239,68,68,0.1);color:#f87171;border:1px solid rgba(239,68,68,0.25)}
+.rm-state.idle{background:var(--card-h);color:var(--text2);border:1px solid var(--border)}
+.rm-actions{display:flex;gap:0.3rem;flex-shrink:0}
+.rm-field{margin-bottom:0.8rem}
+.rm-field label{display:block;font-size:0.7rem;color:var(--text2);margin-bottom:0.25rem}
+.rm-field .hint{font-size:0.65rem;color:var(--text2);margin-top:0.2rem}
+.rm-out{width:100%;min-height:120px;max-height:260px;font:0.75rem/1.5 Consolas,"Cascadia Code",monospace;color:var(--input-t);background:var(--input-bg);border:1px solid var(--input-b);border-radius:8px;padding:0.6rem 0.75rem;resize:vertical;outline:none;white-space:pre-wrap;overflow-wrap:anywhere}
+.rm-audit{font-size:0.72rem;color:var(--text2);display:grid;gap:0.35rem}
+.rm-audit-row{padding:0.5rem 0.7rem;border:1px solid var(--border);border-radius:7px;background:var(--card-h)}
+.rm-audit-cmd{font-family:monospace;color:var(--text);overflow-wrap:anywhere}
+.rm-total{font-size:0.72rem;color:var(--text2);margin:0.2rem 0 0.8rem}
+</style>
+</head>
+<body>
+<div class="bg-layer"{{if getBgUrl}} style="background-image:url('{{getBgUrl}}')"{{end}}></div>
+{{.Sidebar}}
+<div class="main">
+{{.Topbar}}
+<div class="content">
+{{if .Enabled}}
+{{if not .TokenReady}}
+<div class="rm-banner warn"><i class="fa-solid fa-triangle-exclamation"></i><div><strong>未注入节点令牌</strong>：需要在面板启动环境里设置 <code>{{.TokenEnv}}</code>（至少 16 字节）并重启，节点探活与远程执行才可用。{{.TokenError}}</div></div>
+{{end}}
+<div class="page-head">
+  <div>
+    <h1><i class="fa-solid fa-network-wired" style="color:#38bdf8;margin-right:0.4rem"></i>节点互联</h1>
+    <div class="page-sub">登记其它 LightPanel 面板，互相探活与派发命令 · 默认需要 <code>{{.TokenEnv}}</code> 令牌</div>
+  </div>
+  <div class="page-actions">
+    <button class="btn" id="rm-refresh"><i class="fa-solid fa-rotate"></i>刷新</button>
+    <button class="btn btn-primary" id="rm-add"><i class="fa-solid fa-plus"></i>登记节点</button>
+    <span class="updated" id="rm-updated">—</span>
+  </div>
+</div>
+<div id="rm-total" class="rm-total"></div>
+<div id="rm-list"></div>
+
+<!-- 登记抽屉放在「已启用」分支内：未启用时渲染一个可用的表单没有意义，
+     而且测试要能反向验证「未启用 = 没有任何可提交入口」。 -->
+<dialog class="drawer" id="rm-drawer" aria-label="登记节点">
+  <div class="drawer-head">
+    <h3>登记节点</h3>
+    <button type="button" class="btn btn-ghost btn-sm" data-close-drawer>关闭</button>
+  </div>
+  <form id="rm-form" class="drawer-body">
+    <div class="rm-field">
+      <label>节点名</label>
+      <input name="name" class="input" placeholder="如：office-panel" maxlength="40" autocomplete="off">
+      <div class="hint">用于区分节点，不能与已有节点重名</div>
+    </div>
+    <div class="rm-field">
+      <label>节点地址</label>
+      <input name="url" class="input" placeholder="https://panel.example.com" maxlength="512" autocomplete="off">
+      <div class="hint">只填协议与主机名（公共网络），不要带路径；双方需能通过该地址访问</div>
+    </div>
+    <div class="rm-field">
+      <label>节点令牌</label>
+      <input name="token" class="input" type="password" placeholder="对方 LIGHTPANEL_REMOTE_TOKEN" maxlength="256" autocomplete="off">
+      <div class="hint">AES-256-GCM 加密落盘（依赖 LIGHTPANEL_SECRET_KEY），列表与页面不回显</div>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-ghost" data-close-drawer>取消</button>
+      <button type="submit" class="btn btn-primary">保存</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="glass" style="padding:1rem;margin-top:1rem">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.6rem">
+    <h3 style="font-size:0.9rem;font-weight:600;color:var(--text)"><i class="fa-solid fa-bolt" style="color:#f59e0b;margin-right:0.3rem"></i>远程执行</h3>
+    <span style="font-size:0.7rem;color:var(--text2)">在所选节点上执行一条命令 · 超时上限 {{.MaxSeconds}} 秒 · 输出上限 {{.MaxOutput}} 字节</span>
+  </div>
+  <div class="rm-field">
+    <label>目标节点</label>
+    <select class="input" id="rm-exec-node">{{range .Nodes}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select>
+  </div>
+  <div class="rm-field">
+    <label>命令</label>
+    <input class="input" id="rm-exec-cmd" placeholder="如：uptime 或 systemctl status nginx" maxlength="8192" autocomplete="off">
+  </div>
+  <div class="rm-field">
+    <label>超时（秒，默认 {{.DefaultSec}}，最大 {{.MaxSeconds}}）</label>
+    <input class="input" id="rm-exec-sec" type="number" min="1" max="{{.MaxSeconds}}" value="{{.DefaultSec}}" style="max-width:140px">
+  </div>
+  <button class="btn btn-primary" id="rm-exec-go"><i class="fa-solid fa-play"></i>执行</button>
+  <div class="rm-field" style="margin-top:0.8rem">
+    <label>输出</label>
+    <div class="rm-out" id="rm-exec-out">（尚未执行）</div>
+  </div>
+</div>
+
+<div class="glass" style="padding:1rem;margin-top:1rem">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.6rem">
+    <h3 style="font-size:0.9rem;font-weight:600;color:var(--text)"><i class="fa-solid fa-list-check" style="color:#8b5cf6;margin-right:0.3rem"></i>最近审计</h3>
+    <span style="font-size:0.7rem;color:var(--text2)">保留最近 100 条 · 命令已脱敏</span>
+  </div>
+  <div id="rm-audit" class="rm-audit"></div>
+</div>
+{{else}}
+<div class="glass" style="padding:1.5rem">
+  <h3 style="font-size:0.9rem">节点互联未启用</h3>
+  <p style="font-size:0.8rem;color:var(--text2)">节点互联允许本面板登记并探活其它 LightPanel 面板（出站），以及接受其它节点下发的命令（入站，更高风险）。两项都默认关闭。</p>
+  <p style="font-size:0.8rem;color:var(--text2)">如需开启，请到「系统设置」打开节点互联开关，并在启动环境注入 <code>{{.TokenEnv}}</code>（至少 16 字节的随机令牌，双方一致）。</p>
+  <p><a href="/setting">前往系统设置</a></p>
+</div>
+{{end}}
+</div>
+</div>
+
+{{template "layout_js" .}}
+<script src="{{asset "remote.js"}}"></script>
+</body>
+</html>{{end}}

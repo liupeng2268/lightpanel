@@ -5,6 +5,9 @@
  'use strict';
  const $ = id => document.getElementById(id);
  let busy = false, lastOrder = '';
+ // 筛选状态：owner 为空表示「全部」，query 为空表示不过滤。
+ // 只隐藏行、不删行——增量更新与滚动位置都依赖行节点仍然存在。
+ let filter = { owner: '', query: '' };
 
  // 进程行只在不存在时创建：复用服务端首屏渲染的行，
  // 避免整表重建后 CSRF token 丢失与滚动跳动。
@@ -66,6 +69,36 @@
   // 新建的行还没有 csrf_token：shell.js 只在 DOMContentLoaded 注入过一次。
   if (added) LP.injectCSRF(body);
   if (wrap) wrap.scrollTop = top;
+  applyFilter();
+ }
+
+ // applyFilter 只切 tr.hidden，不动 DOM 结构：
+ // 删行会让 renderProcs 的增量复用失配（行没了就每次重建，滚动位置与选中文本都会丢）。
+ // 过滤条件从行自身单元格读（名称 / 归属），不额外维护一份数据副本——
+ // 否则刷新后行内容与副本可能不一致，筛选结果就成了假象。
+ function applyFilter() {
+  const body = $('procBody');
+  if (!body) return;
+  const q = filter.query.trim().toLowerCase();
+  let shown = 0;
+  const rows = [...body.children];
+  rows.forEach(tr => {
+   const name = (tr.children[0] ? tr.children[0].textContent : '').toLowerCase();
+   const pid = String(tr.dataset.pid || '');
+   const owner = tr.children[4] ? tr.children[4].textContent.trim() : '';
+   const hitQuery = !q || name.indexOf(q) >= 0 || pid === q || pid.indexOf(q) === 0;
+   const hitOwner = !filter.owner || owner === filter.owner;
+   const visible = hitQuery && hitOwner;
+   tr.hidden = !visible;
+   if (visible) shown++;
+  });
+  const stat = $('procFilterStat');
+  if (stat) {
+   const active = q || filter.owner;
+   stat.textContent = active ? '匹配 ' + shown + ' / ' + rows.length + ' 个进程' : '';
+  }
+  const empty = $('procEmpty');
+  if (empty) empty.hidden = !(rows.length > 0 && shown === 0);
  }
 
  function renderHost(data) {
@@ -97,12 +130,40 @@
   }
  }
 
- // 首次不立即刷新：首屏刚渲染完，再取一次拿到的几乎是同一份数据；
- // 且 CPU 列是差分采样，间隔太短算不出有效值。
- function poll() {
+// 首次不立即刷新：首屏刚渲染完，再取一次拿到的几乎是同一份数据；
+// 且 CPU 列是差分采样，间隔太短算不出有效值。
+function poll() {
   if (!document.hidden) refresh();
   setTimeout(poll, 5000);
- }
- setTimeout(poll, 5000);
- document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+}
+setTimeout(poll, 5000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+
+// ---------- 进程筛选 ----------
+// 输入即过滤（无防抖）：进程表最多几百行，逐行改 hidden 远比一次网络往返便宜。
+const search = $('procSearch');
+if (search) {
+  search.addEventListener('input', () => {
+    filter.query = search.value;
+    applyFilter();
+  });
+  // 用 search 事件兜住浏览器自带的「清除」按钮（Chrome 的 ✕ 只发 search 不发 input）。
+  search.addEventListener('search', () => {
+    filter.query = search.value;
+    applyFilter();
+  });
+}
+
+const chips = $('procOwnerChips');
+if (chips) {
+  chips.addEventListener('click', e => {
+    const btn = e.target.closest('[data-owner]');
+    if (!btn) return;
+    filter.owner = btn.dataset.owner || '';
+    chips.querySelectorAll('[data-owner]').forEach(el => {
+      el.classList.toggle('active', el === btn);
+    });
+    applyFilter();
+  });
+}
 })();

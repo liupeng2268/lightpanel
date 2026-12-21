@@ -127,11 +127,23 @@ func TestPageContractNumericLabels(t *testing.T) {
 	if strings.Contains(html, `class="nav-icon">:`) || strings.Contains(html, `class="nav-icon">;`) {
 		t.Fatal("侧栏序号出现 ':' / ';'：字符算术未清除")
 	}
-	// 从 1 数到实际菜单项数（当前 11），全部必须是十进制数字。
-	for i := 1; i <= 11; i++ {
+	// 从 1 数到实际菜单项数：数量由侧栏自身决定，不写死菜单条数——
+	// 写死会让「加一个菜单项」必须同步改测试，漏改时测试反而给出假绿。
+	count := strings.Count(html, `class="nav-icon">`)
+	if count < 1 {
+		t.Fatal("侧栏没有任何数字序号")
+	}
+	for i := 1; i <= count; i++ {
 		want := `class="nav-icon">` + strconv.Itoa(i) + `<`
 		if !strings.Contains(html, want) {
-			t.Fatalf("侧栏缺少数字序号 %d（必须是 Itoa 生成的十进制）", i)
+			t.Fatalf("侧栏缺少数字序号 %d（共 %d 项，必须是 Itoa 生成的十进制）", i, count)
+		}
+	}
+	// 反向断言：每个序号必须恰好出现一次。重复（1,2,2,4）或错位在这里暴露，
+	// 不必靠"当前有 12 项"这种写死的数字。
+	for i := 1; i <= count; i++ {
+		if got := strings.Count(html, `class="nav-icon">`+strconv.Itoa(i)+`<`); got != 1 {
+			t.Fatalf("序号 %d 出现 %d 次（必须恰好一次，共 %d 项）", i, got, count)
 		}
 	}
 	// 源码层静态断言：不得再出现字符算术生成序号的写法。
